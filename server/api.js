@@ -17,6 +17,7 @@ import { claudeEnabled, aiProvider } from './claude.js';
 import { sincronizar, statusSync } from './sync.js';
 import { importar } from './import.js';
 import { resetarEvento } from './reset.js';
+import * as infosMod from './infos.js';
 import { semear, salvarSetor, voluntariosDe, enviarTarefa, atualizarTarefa, telefoneDoSetor } from './setores.js';
 
 const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(process.env.ADMIN_PASSWORD || 'dev').digest('hex');
@@ -231,6 +232,23 @@ export function apiRouter() {
   }));
   r.post('/tarefas/:id/status', wrap((req, res) => res.json(atualizarTarefa(req.params.id, req.body.status, req.user))));
   r.delete('/tarefas/:id', wrap((req, res) => { softDelete('tarefas', req.params.id); res.json({ ok: true }); }));
+
+
+  // ---------- central de informações ----------
+  r.get('/infos', (req, res) => { res.json({ categorias: infosMod.CATEGORIAS, itens: all('SELECT * FROM infos WHERE deleted=0 ORDER BY publicado DESC, fixado DESC, ordem, titulo COLLATE NOCASE').map((i) => ({ ...i, lacuna: infosMod.temLacuna(i) })) }); });
+  r.post('/infos/modelos', wrap((req, res) => res.json({ criados: infosMod.semear() })));
+  r.post('/infos', upload.single('imagem'), wrap((req, res) => { const b = req.body; res.json(infosMod.salvarInfo({ ...b, id: undefined, fixado: b.fixado === '1', publicado: b.publicado === '1', imagem: req.file?.filename })); }));
+  r.put('/infos/:id', upload.single('imagem'), wrap((req, res) => { const b = req.body; const d = { ...b, id: req.params.id, fixado: b.fixado === '1', publicado: b.publicado === '1' }; if (req.file) d.imagem = req.file.filename; else if (b.remover_imagem === '1') d.imagem = null; res.json(infosMod.salvarInfo(d)); }));
+  r.post('/infos/:id/publicar', wrap((req, res) => { const i = get('infos', req.params.id); if (!i) throw new Error('Não encontrada'); save('infos', { id: i.id, publicado: req.body.publicado ? 1 : 0 }); res.json({ ok: true }); }));
+  r.delete('/infos/:id', wrap((req, res) => { softDelete('infos', req.params.id); res.json({ ok: true }); }));
+  r.post('/infos/:id/enviar', wrap(async (req, res) => {
+    const i = get('infos', req.params.id); if (!i) throw new Error('Não encontrada');
+    if (infosMod.temLacuna(i) && !req.body.forcar) throw new Error('Este texto ainda tem lacunas (__). Preencha antes de enviar.');
+    const out = criarAviso({ titulo: i.titulo, corpo: i.corpo, imagem: i.imagem, filtro: req.body.filtro || {}, enviar_whatsapp: 1, autor: req.user });
+    audit(req.user, 'info_enviada', { id: i.id, ...out });
+    if (process.env.WA_DISPATCH !== '0') despachar().catch((e) => audit('infos', 'erro', e.message));
+    res.json(out);
+  }));
 
   // ---------- relatórios / IA / config ----------
   r.get('/relatorios', (req, res) => res.json(Object.entries(RELATORIOS).map(([k, v]) => ({ chave: k, titulo: v.titulo }))));

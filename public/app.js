@@ -54,7 +54,7 @@ function live() {
 }
 
 // ---------- shell ----------
-const TABS = [['painel', '📊 Painel'], ['pessoas', '👥 Pessoas'], ['pagamentos', '💰 Pagamentos'], ['menores', '🧒 Menores'], ['avisos', '📣 Avisos'], ['setores', '🧭 Setores'], ['whatsapp', '💬 WhatsApp'], ['checkin', '✅ Check-in'], ['relatorios', '📋 Relatórios'], ['ia', '🤖 IA'], ['config', '⚙️ Config']];
+const TABS = [['painel', '📊 Painel'], ['pessoas', '👥 Pessoas'], ['pagamentos', '💰 Pagamentos'], ['menores', '🧒 Menores'], ['avisos', '📣 Avisos'], ['setores', '🧭 Setores'], ['informacoes', 'ℹ️ Informações'], ['whatsapp', '💬 WhatsApp'], ['checkin', '✅ Check-in'], ['relatorios', '📋 Relatórios'], ['ia', '🤖 IA'], ['config', '⚙️ Config']];
 const route = () => { const [a, b] = location.hash.slice(2).split('/'); return { a: a || 'painel', b }; };
 
 async function render() {
@@ -277,6 +277,40 @@ VIEWS.setores = async (v) => {
   $('#novoSetor').onclick = () => editar(null); $('#novaTarefa').onclick = () => tarefa(null);
   v.onclick = (e) => { const a = e.target.closest('[data-ed]'), t = e.target.closest('[data-t]'); if (a) editar(ss.find((x) => x.id === a.dataset.ed)); if (t) tarefa(t.dataset.t); };
   v.onchange = async (e) => { const sel = e.target.closest('[data-st]'); if (sel && sel.value) { await api(`/tarefas/${sel.dataset.st}/status`, { method: 'POST', body: { status: sel.value } }); render(); } };
+};
+VIEWS.informacoes = async (v) => {
+  let d = await api('/infos');
+  const draw = () => {
+    const pub = d.itens.filter((i) => i.publicado).length;
+    v.innerHTML = `<div class="row"><h1 class="sp">ℹ️ Central de informações</h1>${d.itens.length ? '' : '<button class="sec" id="modelos">Criar modelos prontos</button>'}<button id="novo">+ Nova informação</button></div>
+    <p class="mut small">Textos para os acampantes. Os <b>publicados</b> aparecem no portal da pessoa e no WhatsApp (opção 7 do menu); o bot também usa esses textos para responder dúvidas. ${pub} publicado(s) de ${d.itens.length}.</p>
+    ${d.itens.map((i) => `<div class="card"><div class="row"><b class="sp">${i.fixado ? '📌 ' : ''}${h(i.titulo)}</b><span class="pill mut">${h(i.categoria || '')}</span><span class="pill ${i.publicado ? '' : 'warn'}">${i.publicado ? 'publicado' : 'rascunho'}</span>${i.lacuna ? '<span class="pill bad">tem lacunas (__)</span>' : ''}</div>
+      <p class="small" style="white-space:pre-wrap;margin:8px 0">${h(i.corpo)}</p>${i.imagem ? `<img class="thumb" style="max-height:110px" src="${fileUrl(i.imagem)}">` : ''}
+      <div class="row" style="margin-top:8px"><button class="sm sec" data-ed="${i.id}">Editar</button><button class="sm ${i.publicado ? 'sec' : ''}" data-pub="${i.id}">${i.publicado ? 'Despublicar' : 'Publicar'}</button><button class="sm sec" data-env="${i.id}">📣 Enviar aos acampantes</button><button class="sm bad" data-del="${i.id}" style="background:var(--badbg);color:var(--bad);box-shadow:none">Excluir</button></div></div>`).join('') || '<div class="card mut">Nenhuma informação ainda. Crie os modelos prontos ou uma nova.</div>'}`;
+  };
+  const editar = (i) => {
+    const m = modal(`<h2>${i ? 'Editar' : 'Nova'} informação</h2><label>Título</label><input id="t" value="${h(i?.titulo || '')}"><label>Categoria</label><select id="c">${d.categorias.map((c) => `<option ${c === (i?.categoria || 'Outros') ? 'selected' : ''}>${c}</option>`).join('')}</select>
+      <label>Texto (substitua os trechos __ pelas informações reais)</label><textarea id="b" style="min-height:180px">${h(i?.corpo || '')}</textarea><label>Imagem (mapa, cardápio, programação…)</label><input type="file" id="im" accept="image/*">${i?.imagem ? '<label class="row small"><input type="checkbox" id="rm" style="width:auto"> remover a imagem atual</label>' : ''}
+      <label class="row small"><input type="checkbox" id="fx" style="width:auto" ${i?.fixado ? 'checked' : ''}> 📌 Fixar no topo</label><label class="row small"><input type="checkbox" id="pb" style="width:auto" ${i?.publicado ? 'checked' : ''}> Publicar (visível aos acampantes)</label>
+      <p class="row"><button id="ok">Salvar</button><button class="sec" id="ia">🤖 Melhorar texto</button></p>`);
+    $('#ia', m).onclick = async () => { const r = await api('/ia', { method: 'POST', body: { historico: [{ role: 'user', content: `Reescreva este texto informativo para acampantes: claro, organizado em tópicos curtos, tom acolhedor, sem inventar informações novas e mantendo qualquer trecho "__" como está:\n${$('#b', m).value}` }] }, queue: false }); if (r.offline) return toast('A IA precisa de internet/chave'); $('#b', m).value = r.texto; };
+    $('#ok', m).onclick = async () => { const fd = new FormData(); fd.append('titulo', $('#t', m).value); fd.append('categoria', $('#c', m).value); fd.append('corpo', $('#b', m).value); fd.append('fixado', $('#fx', m).checked ? '1' : '0'); fd.append('publicado', $('#pb', m).checked ? '1' : '0'); if ($('#im', m).files[0]) fd.append('imagem', $('#im', m).files[0]); if ($('#rm', m)?.checked) fd.append('remover_imagem', '1');
+      try { await api(i ? '/infos/' + i.id : '/infos', { method: i ? 'PUT' : 'POST', form: fd, queue: false }); m.remove(); d = await api('/infos'); draw(); wire(); } catch (e) { toast(e.message); } };
+  };
+  const wire = () => {
+    $('#novo', v).onclick = () => editar(null);
+    $('#modelos', v)?.addEventListener('click', async () => { await api('/infos/modelos', { method: 'POST' }); d = await api('/infos'); draw(); wire(); });
+    v.onclick = async (e) => {
+      const g = (a) => e.target.closest(`[${a}]`)?.getAttribute(a); const ed = g('data-ed'), pub = g('data-pub'), env = g('data-env'), del = g('data-del');
+      try {
+        if (ed) editar(d.itens.find((x) => x.id === ed));
+        if (pub) { const it = d.itens.find((x) => x.id === pub); await api(`/infos/${pub}/publicar`, { method: 'POST', body: { publicado: !it.publicado } }); d = await api('/infos'); draw(); }
+        if (del && confirm('Excluir esta informação?')) { await api('/infos/' + del, { method: 'DELETE' }); d = await api('/infos'); draw(); }
+        if (env) { const it = d.itens.find((x) => x.id === env); if (confirm(`Enviar "${it.titulo}" pelo WhatsApp para todos os inscritos ativos?`)) { const r = await api(`/infos/${env}/enviar`, { method: 'POST', body: {} }); toast(`Enviando: ${r.total} mensagem(ns) na fila`); } }
+      } catch (er) { toast(er.message); }
+    };
+  };
+  draw(); wire();
 };
 VIEWS.whatsapp = async (v, tel) => {
   const inbox = await api('/inbox');

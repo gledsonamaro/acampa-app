@@ -16,7 +16,7 @@ db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
 
 // Tabelas sincronizáveis: todas têm id (uuid), updated_at (ms) e deleted.
 export const SYNC_TABLES = ['people', 'payments', 'authorizations', 'notices', 'notice_deliveries',
-  'messages', 'cantina', 'settings', 'setores', 'tarefas'];
+  'messages', 'cantina', 'settings', 'setores', 'tarefas', 'infos'];
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS people (
@@ -98,6 +98,11 @@ CREATE TABLE IF NOT EXISTS tarefas (
   id TEXT PRIMARY KEY, numero INTEGER, setor_id TEXT, titulo TEXT NOT NULL, descricao TEXT, prazo TEXT, imagem TEXT,
   status TEXT DEFAULT 'pendente',   -- pendente | em_andamento | feita
   enviada_em INTEGER, concluida_em INTEGER, concluida_por TEXT, autor TEXT,
+  created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS infos (
+  id TEXT PRIMARY KEY, titulo TEXT NOT NULL, categoria TEXT, corpo TEXT, imagem TEXT,
+  fixado INTEGER DEFAULT 0, publicado INTEGER DEFAULT 0, ordem INTEGER DEFAULT 0,
   created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS settings (

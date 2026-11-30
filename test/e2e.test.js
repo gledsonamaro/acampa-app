@@ -187,3 +187,24 @@ test('limpar evento: exige confirmação, faz backup e mantém só os dados das 
   assert.equal((await call('/api/payments')).body.length, 0); assert.equal((await call('/api/tarefas')).body.length, 0);
   assert.ok((await call('/api/people')).body.length >= 4, 'pessoas continuam');
 });
+
+test('central de informações: modelos em rascunho, publicar, aparece no portal e no bot; lacuna bloqueia envio', async () => {
+  assert.equal((await call('/api/infos', { headers: { cookie: '' } })).status, 401);
+  const m = await call('/api/infos/modelos', { method: 'POST', body: {} }); assert.ok(m.body.criados >= 8);
+  let lista = (await call('/api/infos')).body.itens; assert.ok(lista.every((i) => !i.publicado), 'modelos entram como rascunho');
+  const quando = lista.find((i) => i.titulo === 'O que levar');
+  const fd = new FormData(); fd.append('titulo', 'O que levar'); fd.append('categoria', 'O que levar'); fd.append('corpo', 'Colchão e lanterna.'); fd.append('publicado', '1'); fd.append('fixado', '1'); fd.append('imagem', png(), 'lista.png');
+  const up = await call('/api/infos/' + quando.id, { method: 'PUT', form: fd }); assert.equal(up.status, 200); assert.equal(up.body.publicado, 1);
+  // portal mostra só publicadas (e a imagem só para quem tem o link)
+  const pessoa = (await call('/api/people?q=Joana')).body[0]; const tok = (await call('/api/people/' + pessoa.id)).body.token;
+  const portal = (await call(`/api/portal/${tok}`)).body; assert.deepEqual(portal.informacoes.map((i) => i.titulo), ['O que levar']);
+  assert.equal((await call(`/api/portal/${tok}/info-img/${quando.id}`)).status, 200); assert.equal((await call(`/api/portal/zzz/info-img/${quando.id}`)).status, 404);
+  // bot: opção 7 lista e abre
+  const sim = (t) => { const f = new FormData(); f.append('telefone', '5511933330007'); f.append('texto', t); return call('/api/wa/simular', { method: 'POST', form: f }); };
+  await sim('7'); await sim('1');
+  const saidas = (await call('/api/inbox/5511933330007')).body.filter((x) => x.direcao === 'out').map((x) => x.corpo);
+  assert.ok(saidas.some((s) => /Informações do/.test(s) && /1️⃣ O que levar/.test(s)) && saidas.some((s) => /Colchão e lanterna/.test(s)));
+  // enviar texto com lacuna é bloqueado
+  const comLacuna = (await call('/api/infos')).body.itens.find((i) => i.lacuna);
+  assert.equal((await call(`/api/infos/${comLacuna.id}/enviar`, { method: 'POST', body: {} })).status, 400);
+});

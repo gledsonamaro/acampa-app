@@ -74,6 +74,7 @@ function draw() {
   ${fam.some((x) => x.exige_autorizacao) ? `<details class="card" id="autorizacao" open><summary><b>4. Autorização de menores</b></summary><p class="small">Para participantes a partir de ${e.autorizacao_idade_minima} anos e menores de 18, a lei (ECA, arts. 83–85; Res. CNJ 295/2019) exige autorização do pai/mãe/responsável legal.</p>
     ${fam.filter((x) => x.exige_autorizacao).map((x) => `<div class="card" style="background:var(--bg)"><div class="row"><b class="sp">${h(x.nome)}</b>${x.autorizacao === 'Autorizado' ? pill('Autorizado', '') : x.autorizacao ? pill(x.autorizacao, 'warn') : pill('pendente', 'warn')}${x.autorizacao !== 'Autorizado' ? `<button class="sm" data-aut="${x.id}">Assinar autorização</button>` : ''}</div></div>`).join('')}</details>` : ''}
 
+  ${(D.informacoes || []).length ? `<details class="card" id="informacoes"><summary><b>ℹ️ Informações do evento</b></summary>${D.informacoes.map((i) => `<div class="card" style="background:var(--bg)"><div class="row"><b class="sp">${i.fixado ? '📌 ' : ''}${h(i.titulo)}</b>${pill(i.categoria || '', 'mut')}</div><p style="white-space:pre-wrap;margin:8px 0">${h(i.corpo)}</p>${i.imagem ? `<img class="thumb" src="/api/portal/${token}/info-img/${i.id}" loading="lazy">` : ''}</div>`).join('')}</details>` : ''}
   <details class="card"><summary><b>Dúvidas</b></summary><p style="white-space:pre-wrap">${h(e.faq)}</p></details>
   <p class="small mut" style="text-align:center">Seus dados são usados somente para a organização do evento e ficam protegidos (LGPD).</p></main>`;
   wire();

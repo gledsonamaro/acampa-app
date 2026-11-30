@@ -7,6 +7,8 @@ import { processarComprovante } from './receipts.js';
 import { upload, lerArquivo } from './api.js';
 import { alertarAdmins } from './bot.js';
 import { salvarArquivo } from './whatsapp.js';
+import { publicadas } from './infos.js';
+import path from 'node:path';
 
 const CAMPOS = ['nome', 'email', 'nascimento', 'cpf', 'rg_numero', 'sexo', 'responsavel_nome', 'transporte', 'dias', 'motorista', 'veiculo_marca', 'veiculo_modelo', 'veiculo_placa',
   'acomodacao', 'barraca_tamanho', 'plano_saude', 'medicamento', 'alergias', 'tipo_sanguineo', 'contato_emerg_nome', 'contato_emerg_tel', 'camiseta', 'dieta', 'membro', 'departamento', 'colaborar', 'forma_pagamento', 'parcelamento'];
@@ -31,9 +33,12 @@ export function portalRouter() {
   const visao = (p) => ({
     pessoa: { ...p, token: undefined, dias: (() => { try { return JSON.parse(p.dias || '[]'); } catch { return []; } })() },
     familia: familia(p).map((x) => ({ id: x.id, nome: x.nome, tipo: x.tipo, idade: idadeDe(x), nascimento: x.nascimento, sexo: x.sexo, status: x.status, titular: x.id === p.id, tem_rg: !!x.foto_rg, tem_rosto: !!x.foto_rosto, alergias: x.alergias, medicamento: x.medicamento, financeiro: finance(x.id), pendencias: pendencias(x), exige_autorizacao: precisaAutorizacao(x), autorizacao: autorizacaoDe(x.id)?.status || null })),
+    informacoes: publicadas().map((i) => ({ id: i.id, titulo: i.titulo, categoria: i.categoria, corpo: i.corpo, fixado: !!i.fixado, imagem: !!i.imagem })),
     evento: { nome: setting('evento_nome'), inicio: setting('evento_inicio'), fim: setting('evento_fim'), local: setting('evento_local'), pix_chave: setting('pix_chave'), pix_nome: setting('pix_nome'), faq: setting('faq'), autorizacao_idade_minima: setting('autorizacao_idade_minima'), exigir_firma: !!Number(setting('autorizacao_exigir_firma')),
       precos: { adulto: setting('preco_adulto'), adolescente: setting('preco_adolescente'), crianca: setting('preco_crianca'), bebe: setting('preco_bebe') } },
   });
+
+  r.get('/:token/info-img/:id', titular, (req, res) => { const i = publicadas().find((x) => x.id === req.params.id); if (!i?.imagem) return res.sendStatus(404); res.set('Cache-Control', 'private, max-age=3600'); res.sendFile(path.join(FILES_DIR, path.basename(i.imagem))); });
 
   r.get('/:token', titular, (req, res) => res.json(visao(req.p)));
 

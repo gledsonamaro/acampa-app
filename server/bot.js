@@ -7,6 +7,7 @@ import { salvarPessoa, dependentes, familia, pendencias, precisaAutorizacao, aut
 import { similaridade } from './receipts.js';
 import { cpfValido } from './publico.js';
 import { tarefasPendentesDoTel, atualizarTarefa } from './setores.js';
+import { publicadas as infosPublicadas } from './infos.js';
 import crypto from 'node:crypto';
 import { telKey, soDigitos } from './db.js';
 
@@ -32,6 +33,7 @@ Responda com o número:
 4️⃣ Inscrever filho(a) ou bebê
 5️⃣ Autorização de menor
 6️⃣ Falar com a organização
+7️⃣ Informações do evento (chegada, o que levar, regras…)
 
 Também pode mandar direto a *foto do comprovante* ou do *RG* que eu leio e confiro. 📸`;
 
@@ -142,6 +144,12 @@ async function decidir(tel, m, arquivo) {
     }
   }
 
+  if (st.estado === 'lendo_info') {
+    const lista = infosPublicadas(); const n = Number(texto);
+    if (/^(menu|0)$/.test(texto)) setEstado(tel, null);
+    else if (n >= 1 && n <= lista.length) { const i = lista[n - 1]; await send(tel, `*${i.titulo}*\n\n${i.corpo}\n\n(Responda outro número para ver mais, ou *menu*)`, { imagem: i.imagem || undefined, person_id: p?.id }); return; }
+    else if (texto) { /* texto livre: sai do modo de leitura e segue o fluxo normal */ setEstado(tel, null); }
+  }
   if (['aguardando_cpf', 'aguardando_codigo', 'confirmando'].includes(st.estado)) { if (/^(menu|0)$/.test(texto)) setEstado(tel, null); else return fluxoInscricao(tel, m, st, p); }
 
   if (st.estado === 'aguardando_nome') {
@@ -184,6 +192,12 @@ async function decidir(tel, m, arquivo) {
     if (!menores.length) return send(tel, 'Não há autorizações pendentes no seu cadastro ✅');
     return send(tel, `Autorização pendente para: ${menores.map((x) => x.nome).join(', ')}.\nAssine digitalmente (ou envie o termo assinado) aqui:\n${linkPortal(p, 'autorizacao')}\n\nNa lei brasileira (ECA arts. 83–85) a autorização é do pai/mãe/responsável; anexe também a foto do documento dele(a).`);
   }
+  if (texto === '7' || /^(info|informa[cç][oõ]es?|informativo)$/.test(texto)) {
+    const lista = infosPublicadas();
+    if (!lista.length) return send(tel, 'Ainda não há informações publicadas. Em breve a organização publica por aqui! 🙏');
+    setEstado(tel, 'lendo_info');
+    return send(tel, `ℹ️ *Informações do ${setting('evento_nome')}*\nResponda com o número:\n\n${lista.map((i, k) => `${k + 1}️⃣ ${i.titulo}`).join('\n')}`, { person_id: p?.id });
+  }
   if (texto === '6' || /atendente|humano|pessoa|organiza/.test(texto) && texto.length < 40) {
     setEstado(tel, 'humano');
     await alertarAdmins(`${p?.nome || tel} pediu atendimento humano no WhatsApp.`);
@@ -193,7 +207,7 @@ async function decidir(tel, m, arquivo) {
   // Dúvida livre → IA (se online), com contexto do evento e da pessoa
   if (claudeEnabled()) {
     try {
-      const ctx = `Evento: ${setting('evento_nome')} (${setting('evento_inicio')} a ${setting('evento_fim')}) ${setting('evento_local')}.\nInformações oficiais (use SOMENTE isto):\n${setting('faq')}\nValores: adulto ${reais(setting('preco_adulto'))}, adolescente ${reais(setting('preco_adolescente'))}, criança ${reais(setting('preco_crianca'))}, bebê ${reais(setting('preco_bebe'))}.\nPix: ${setting('pix_chave')} (${setting('pix_nome')}).\n${p ? 'Situação da pessoa:\n' + resumoSituacao(p) : 'Pessoa ainda sem cadastro.'}`;
+      const ctx = `Evento: ${setting('evento_nome')} (${setting('evento_inicio')} a ${setting('evento_fim')}) ${setting('evento_local')}.\nInformações oficiais (use SOMENTE isto):\n${setting('faq')}\n${infosPublicadas().map((i) => `## ${i.titulo}\n${i.corpo}`).join('\n\n')}\nValores: adulto ${reais(setting('preco_adulto'))}, adolescente ${reais(setting('preco_adolescente'))}, criança ${reais(setting('preco_crianca'))}, bebê ${reais(setting('preco_bebe'))}.\nPix: ${setting('pix_chave')} (${setting('pix_nome')}).\n${p ? 'Situação da pessoa:\n' + resumoSituacao(p) : 'Pessoa ainda sem cadastro.'}`;
       const r = await claude({ system: `Você é o atendente do WhatsApp de um acampamento. Responda em português, curto (máx. 5 linhas), cordial. Use só as informações fornecidas; se não souber, diga que vai chamar a organização. Nunca confirme pagamentos nem prometa isenções.\n${ctx}`, messages: [{ role: 'user', content: m.texto }], maxTokens: 400 });
       return send(tel, textOf(r) + '\n\n(Digite *menu* para ver as opções)', { person_id: p?.id });
     } catch { /* cai no menu */ }
