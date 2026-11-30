@@ -72,7 +72,7 @@ export function apiRouter() {
   r.use((req, res, next) => { const u = verificarSessao(cookieTok(req)); if (!u) return res.status(401).json({ erro: 'Faça login' }); req.user = u; next(); });
   r.use(express.json({ limit: '2mb' }));
 
-  r.get('/status', (req, res) => res.json({ ia: claudeEnabled(), ia_provedor: aiProvider(), whatsapp: provider(), sync: statusSync(), usuario: req.user, hora: now(), statuses: STATUS, evento: setting('evento_nome'), publicUrl: process.env.PUBLIC_URL || null }));
+  r.get('/status', (req, res) => res.json({ ia: claudeEnabled(), ia_provedor: aiProvider(), whatsapp: provider(), sync: statusSync(), usuario: req.user, hora: now(), statuses: STATUS, evento: setting('evento_nome'), evento_inicio: setting('evento_inicio'), evento_fim: setting('evento_fim'), publicUrl: process.env.PUBLIC_URL || null }));
 
   r.get('/stream', (req, res) => {
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });

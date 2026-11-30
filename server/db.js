@@ -168,8 +168,8 @@ export const softDelete = (table, id) => save(table, { id, deleted: 1 });
 
 // ---- configurações (chave/valor, sincronizadas) ----
 export const DEFAULT_SETTINGS = {
-  evento_nome: 'Acampamento 2026',
-  evento_inicio: '2026-02-13', evento_fim: '2026-02-17',
+  evento_nome: 'Acampamento Carnaval 2027',
+  evento_inicio: '2027-02-05', evento_fim: '2027-02-09',
   evento_local: '', evento_mapa: '',
   pix_chave: '', pix_nome: '', pix_banco: '',
   preco_bebe: 0, preco_crianca: 105, preco_adolescente: 160, preco_adulto: 210,

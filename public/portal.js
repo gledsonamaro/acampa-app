@@ -29,9 +29,10 @@ async function load() {
   draw();
 }
 
+const diasDoEvento = (ini, fim) => { const nomes = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']; const out = []; const f = new Date(fim + 'T12:00:00'); for (let d = new Date(ini + 'T12:00:00'); d <= f && out.length < 15; d.setDate(d.getDate() + 1)) out.push(`${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} (${nomes[d.getDay()]})`); return out; };
 function pessoaForm(p, dep) {
   const sel = (n, opts, cur) => `<select name="${n}"><option value=""></option>${opts.map((o) => `<option ${o === cur ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-  const dias = ['13/02 (Sexta)', '14/02 (Sábado)', '15/02 (Domingo)', '16/02 (Segunda)', '17/02 (Terça)'];
+  const dias = diasDoEvento(D.evento.inicio, D.evento.fim);
   return `<label>Nome completo*</label><input name="nome" value="${h(p.nome || '')}" autocomplete="${dep ? 'off' : 'name'}">
   <div class="grid g2"><div><label>Data de nascimento*</label><input type="date" name="nascimento" value="${h(p.nascimento || '')}"></div><div><label>Sexo</label>${sel('sexo', ['Feminino', 'Masculino'], p.sexo)}</div>
   ${dep ? '' : `<div><label>WhatsApp*</label><input name="whatsapp" inputmode="tel" value="${h(p.whatsapp || '')}"></div><div><label>E-mail</label><input name="email" type="email" value="${h(p.email || '')}"></div>`}
