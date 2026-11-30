@@ -81,3 +81,14 @@ test('painel: gerar QR pela Evolution cria a instância com o webhook', async ()
   assert.ok(r.qr, JSON.stringify(r));
   const set = evoCalls.find((c) => c.u === '/webhook/set/acampa'); assert.match(set.b.webhook.url, /\/webhook\/evolution\?token=seg/); assert.deepEqual(set.b.webhook.events, ['MESSAGES_UPSERT']); // instância já existia → só atualiza o webhook
 });
+
+test('Evolution: avisos em massa respeitam o limite diário (o resto fica na fila)', async () => {
+  const db = await import('../server/db.js'); const n = await import('../server/notices.js'); const w = await import('../server/whatsapp.js');
+  assert.equal(w.provider(), 'evolution');
+  db.setSetting('wa_limite_diario', 2);
+  for (let i = 0; i < 4; i++) db.save('people', { nome: 'Lim ' + i, whatsapp: '5511977700' + String(i).padStart(3, '0'), status: 'Em análise', tipo: 'adulto' });
+  const a = n.criarAviso({ titulo: 't', corpo: 'oi {nome}', filtro: {}, autor: 'x' });
+  const r = await n.despachar({ pausaMs: 0 });
+  assert.equal(r.ok, 2, 'só 2 enviados hoje');
+  assert.ok(db.one(`SELECT COUNT(*) n FROM notice_deliveries WHERE status='pendente'`).n >= 2, 'restante aguarda amanhã');
+});

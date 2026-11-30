@@ -181,6 +181,7 @@ export const DEFAULT_SETTINGS = {
   wa_template_aviso: '',        // nome do template aprovado p/ avisos fora da janela de 24h
   faq: 'Horário de chegada: a partir das 14h de sexta.\nLevar: colchão, roupa de cama, toalha, itens de higiene, lanterna.',
   termo_versao: 'v1',
+  wa_limite_diario: 150,   // Evolution (não oficial): máx. de avisos/tarefas enviados por dia, para reduzir risco de bloqueio
 };
 export function setting(key) {
   const row = db.prepare('SELECT valor FROM settings WHERE id=? AND deleted=0').get(key);

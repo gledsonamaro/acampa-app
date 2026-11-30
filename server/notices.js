@@ -1,6 +1,7 @@
 // Central de avisos: envio em massa/segmentado/individual pelo WhatsApp com imagem opcional.
 import { all, get, save, one, tx, now, normTel, soDigitos, db } from './db.js';
-import { send } from './whatsapp.js';
+import { send, provider } from './whatsapp.js';
+import { setting } from './db.js';
 import { idadeDe, ehMenor, precisaAutorizacao, autorizacaoDe, pendencias } from './people.js';
 import { finance } from './db.js';
 
@@ -59,12 +60,16 @@ export function criarAviso({ titulo, corpo, imagem, filtro, person_id, enviar_wh
 
 let rodando = false;
 /** Despacha a fila de pendentes. Chamado após criar aviso e periodicamente (retoma quando a internet volta). */
-export async function despachar({ limite = 200, pausaMs = 1200 } = {}) {
+export async function despachar({ limite = 200, pausaMs } = {}) {
+  const cautela = provider() === 'evolution'; // WhatsApp não oficial: ritmo humano e limite diário
+  const espera = () => (pausaMs !== undefined ? pausaMs : cautela ? 4000 + Math.random() * 5000 : 1200);
   if (rodando) return { ocupado: true };
   rodando = true;
   let ok = 0, falhas = 0;
   try {
-    const fila = all(`SELECT * FROM notice_deliveries WHERE status='pendente' AND deleted=0 ORDER BY created_at LIMIT ?`, limite);
+    let restante = limite;
+    if (cautela) { const hoje = new Date(); hoje.setHours(0, 0, 0, 0); const feitos = one(`SELECT COUNT(*) n FROM notice_deliveries WHERE status='enviado' AND updated_at>=?`, hoje.getTime()).n; restante = Math.min(limite, Math.max(0, Number(setting('wa_limite_diario')) - feitos)); }
+    const fila = all(`SELECT * FROM notice_deliveries WHERE status='pendente' AND deleted=0 ORDER BY created_at LIMIT ?`, restante);
     for (const d of fila) {
       try {
         await send(d.telefone, d.corpo, { imagem: d.imagem, person_id: d.person_id });
@@ -74,7 +79,7 @@ export async function despachar({ limite = 200, pausaMs = 1200 } = {}) {
         save('notice_deliveries', { id: d.id, status: rede ? 'pendente' : 'falhou', erro: e.message.slice(0, 300) }); falhas++;
         if (rede) break; // sem internet: para e tenta depois
       }
-      if (pausaMs) await new Promise((r) => setTimeout(r, pausaMs)); // evita bloqueio por rajada
+      const w = espera(); if (w) await new Promise((r) => setTimeout(r, w)); // evita bloqueio por rajada
     }
     for (const n of all(`SELECT id FROM notices WHERE deleted=0 AND enviar_whatsapp=1`)) {
       const c = one(`SELECT COUNT(*) t, SUM(status='enviado') e FROM notice_deliveries WHERE notice_id=? AND deleted=0`, n.id);
