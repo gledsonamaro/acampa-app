@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { all, one, get, save, idade, tipoPorIdade, precoPorTipo, normTel, finance, setting } from './db.js';
 
-export const STATUS = ['Em análise', 'Aprovado', 'Enviado Secretaria', 'Finalizado', 'Bloqueado', 'Cancelado', 'Lista de espera'];
+export const STATUS = ['Pré-cadastro', 'Em análise', 'Aprovado', 'Enviado Secretaria', 'Finalizado', 'Bloqueado', 'Cancelado', 'Lista de espera'];
 
 export const novoToken = () => crypto.randomBytes(9).toString('base64url');
 
@@ -67,7 +67,7 @@ export function reavaliarStatus(personId) {
   if (!p || ['Bloqueado', 'Cancelado', 'Lista de espera'].includes(p.status)) return p;
   const f = finance(personId);
   const pend = pendencias(p).filter((x) => x.codigo !== 'pagamento');
-  if (f.quitado && !pend.length && ['Em análise', 'Aprovado', 'Enviado Secretaria', 'mensagem enviada'].includes(p.status)) {
+  if (f.quitado && !pend.length && ['Pré-cadastro', 'Em análise', 'Aprovado', 'Enviado Secretaria', 'mensagem enviada'].includes(p.status)) {
     save('people', { id: personId, status: 'Finalizado' });
   }
   return get('people', personId);

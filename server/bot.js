@@ -93,6 +93,7 @@ async function fluxoInscricao(tel, m, st, p) {
     const alvo = get('people', st.dados.id);
     if (/^(1|sim|s|correto|confirmo|ok)$/.test(sn)) {
       const upd = { id: alvo.id, confirmado_em: new Date().toISOString() };
+      if (alvo.status === 'Pré-cadastro') upd.status = 'Em análise';
       if (st.dados.vincular) upd.whatsapp = tel;
       save('people', upd); setEstado(tel, null);
       const pend = pendencias(get('people', alvo.id));

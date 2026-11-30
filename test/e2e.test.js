@@ -173,3 +173,17 @@ test('integrações: exige login, grava chave (mascarada) e ativa o provedor na 
   await call('/api/integracoes', { method: 'PUT', body: { EVOLUTION_KEY: '', EVOLUTION_URL: '' } });
   assert.equal((await call('/api/status')).body.whatsapp, 'sim'); process.env.WA_PROVIDER = wa0;
 });
+
+test('limpar evento: exige confirmação, faz backup e mantém só os dados das pessoas', async () => {
+  const antes = (await call('/api/people?q=Joana')).body.find((x) => x.nome === 'Joana Teste');
+  assert.ok(antes);
+  assert.equal((await call('/api/limpar-evento', { method: 'POST', body: { confirmar: 'sim' } })).status, 400);
+  assert.equal((await call('/api/limpar-evento', { method: 'POST', body: { confirmar: 'LIMPAR' }, headers: { cookie: '' } })).status, 401);
+  const r = await call('/api/limpar-evento', { method: 'POST', body: { confirmar: 'LIMPAR' } });
+  assert.equal(r.status, 200); assert.ok(r.body.backup.endsWith('.db')); assert.ok(fs.existsSync(path.join(tmp, 'backups', r.body.backup)));
+  const p = (await call('/api/people/' + antes.id)).body;
+  assert.equal(p.nome, 'Joana Teste'); assert.equal(p.cpf, '12345678909'); assert.equal(p.status, 'Pré-cadastro');
+  assert.equal(p.pagamentos.length, 0); assert.equal(p.financeiro.pago, 0); assert.equal(p.transporte, null); assert.equal(p.dias.length, 0);
+  assert.equal((await call('/api/payments')).body.length, 0); assert.equal((await call('/api/tarefas')).body.length, 0);
+  assert.ok((await call('/api/people')).body.length >= 4, 'pessoas continuam');
+});

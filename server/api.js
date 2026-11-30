@@ -16,6 +16,7 @@ import { receberMensagem, linkPortal, notificarRevisao } from './bot.js';
 import { claudeEnabled, aiProvider } from './claude.js';
 import { sincronizar, statusSync } from './sync.js';
 import { importar } from './import.js';
+import { resetarEvento } from './reset.js';
 import { semear, salvarSetor, voluntariosDe, enviarTarefa, atualizarTarefa, telefoneDoSetor } from './setores.js';
 
 const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(process.env.ADMIN_PASSWORD || 'dev').digest('hex');
@@ -246,9 +247,10 @@ export function apiRouter() {
 
   r.post('/importar', upload.single('planilha'), wrap(async (req, res) => {
     if (!req.file) throw new Error('Envie o arquivo .xlsx');
-    try { const out = await importar(req.file.path, { simular: req.body.simular === '1' }); audit(req.user, 'importar_planilha', { ...out, pagamentos_sem_pessoa: out.pagamentos_sem_pessoa.length }); res.json(out); }
+    try { const out = await importar(req.file.path, { simular: req.body.simular === '1', soPessoas: req.body.so_pessoas === '1' }); audit(req.user, 'importar_planilha', { ...out, pagamentos_sem_pessoa: out.pagamentos_sem_pessoa.length }); res.json(out); }
     finally { fs.rmSync(req.file.path, { force: true }); }
   }));
+  r.post('/limpar-evento', wrap((req, res) => { if (req.body.confirmar !== 'LIMPAR') throw new Error('Digite LIMPAR para confirmar'); res.json(resetarEvento(req.user)); }));
   r.get('/auditoria', (req, res) => res.json(all('SELECT * FROM audit ORDER BY id DESC LIMIT 200')));
 
   r.use((req, res) => res.status(404).json({ erro: 'rota inexistente' }));
