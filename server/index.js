@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, FILES_DIR, audit, now, all, one, DEFAULT_SETTINGS } from './db.js';
+import { db, FILES_DIR, audit, now, all, one, DEFAULT_SETTINGS, carregarSegredos } from './db.js';
 import { apiRouter, verificarSessao } from './api.js';
 import { portalRouter } from './portal.js';
 import { publicoRouter } from './publico.js';
@@ -15,6 +15,7 @@ import { despachar } from './notices.js';
 const envFile = path.resolve('.env');
 if (fs.existsSync(envFile)) for (const l of fs.readFileSync(envFile, 'utf8').split('\n')) { const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/); if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, ''); }
 
+carregarSegredos();
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 app.disable('x-powered-by');

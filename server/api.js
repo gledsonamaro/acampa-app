@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import QRCode from 'qrcode';
-import { db, all, one, get, save, softDelete, setting, setSetting, allSettings, DEFAULT_SETTINGS, finance, audit, FILES_DIR, bus, now, tx, normTel } from './db.js';
+import { gravarSegredo, listarSegredos, SEGREDOS, db, all, one, get, save, softDelete, setting, setSetting, allSettings, DEFAULT_SETTINGS, finance, audit, FILES_DIR, bus, now, tx, normTel } from './db.js';
 import { salvarPessoa, dependentes, familia, pendencias, autorizacaoDe, precisaAutorizacao, idadeDe, reavaliarStatus, STATUS, termoAutorizacao } from './people.js';
 import { processarComprovante, aprovarRevisao, rejeitarRevisao } from './receipts.js';
 import { selecionar, criarAviso, despachar, destinatarios } from './notices.js';
@@ -190,6 +190,14 @@ export function apiRouter() {
   r.post('/inbox/:tel/enviar', wrap(async (req, res) => { await send(req.params.tel, req.body.texto); res.json({ ok: true }); }));
   r.post('/inbox/:tel/bot', wrap((req, res) => { db.prepare('DELETE FROM bot_state WHERE telefone=?').run(normTel(req.params.tel)); res.json({ ok: true }); }));
 
+
+  r.get('/integracoes', (req, res) => res.json(listarSegredos()));
+  r.put('/integracoes', wrap((req, res) => {
+    for (const [k, v] of Object.entries(req.body || {})) { if (!SEGREDOS.includes(k)) continue; if (v === '••••' || String(v).startsWith('••••')) continue; gravarSegredo(k, v); }
+    if (process.env.EVOLUTION_KEY && !process.env.EVOLUTION_WEBHOOK_TOKEN) gravarSegredo('EVOLUTION_WEBHOOK_TOKEN', crypto.randomBytes(16).toString('hex'));
+    audit(req.user, 'integracoes', Object.keys(req.body || {}).filter((k) => SEGREDOS.includes(k)));
+    res.json(listarSegredos());
+  }));
   r.get('/wa/evolution', wrap(async (req, res) => { if (provider() !== 'evolution') return res.json({ ativo: false }); res.json({ ativo: true, estado: await evoEstado() }); }));
   r.post('/wa/evolution/conectar', wrap(async (req, res) => {
     if (provider() !== 'evolution') throw new Error('Evolution não configurada (EVOLUTION_URL / EVOLUTION_KEY)');

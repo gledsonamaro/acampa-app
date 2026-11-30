@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS tarefas (
 CREATE TABLE IF NOT EXISTS settings (
   id TEXT PRIMARY KEY, valor TEXT, created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS segredos (chave TEXT PRIMARY KEY, valor TEXT, updated_at INTEGER);  -- chaves de integração: nunca sincronizadas
 CREATE TABLE IF NOT EXISTS bot_state (telefone TEXT PRIMARY KEY, estado TEXT, dados TEXT, updated_at INTEGER);
 CREATE TABLE IF NOT EXISTS sync_meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, quem TEXT, acao TEXT, detalhe TEXT);
@@ -229,4 +230,21 @@ export function finance(personId) {
     em_revisao: emRevisao, quitado: devido - pagos <= 0.001,
     cantina_saldo: cantinaCred - cantinaDeb,
   };
+}
+
+// ---- chaves de integração (guardadas só no servidor; não entram na sincronização) ----
+export const SEGREDOS = ['GEMINI_API_KEY', 'GEMINI_MODEL', 'ANTHROPIC_API_KEY', 'EVOLUTION_URL', 'EVOLUTION_KEY', 'EVOLUTION_INSTANCE', 'EVOLUTION_WEBHOOK_TOKEN', 'EVOLUTION_WEBHOOK_BASE',
+  'WA_TOKEN', 'WA_PHONE_ID', 'WA_APP_SECRET', 'WA_VERIFY_TOKEN'];
+export function carregarSegredos() {
+  for (const r of db.prepare('SELECT chave,valor FROM segredos').all()) if (SEGREDOS.includes(r.chave) && !process.env[r.chave]) process.env[r.chave] = r.valor;
+}
+export function gravarSegredo(chave, valor) {
+  if (!SEGREDOS.includes(chave)) throw new Error('Chave desconhecida: ' + chave);
+  if (valor == null || String(valor).trim() === '') { db.prepare('DELETE FROM segredos WHERE chave=?').run(chave); delete process.env[chave]; return; }
+  const v = String(valor).trim();
+  db.prepare('INSERT INTO segredos(chave,valor,updated_at) VALUES(?,?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor,updated_at=excluded.updated_at').run(chave, v, Date.now());
+  process.env[chave] = v;
+}
+export function listarSegredos() {
+  return SEGREDOS.map((k) => { const v = process.env[k]; const secreto = /KEY|TOKEN|SECRET/.test(k); return { chave: k, definido: !!v, valor: v ? (secreto ? '••••' + v.slice(-4) : v) : '', secreto }; });
 }

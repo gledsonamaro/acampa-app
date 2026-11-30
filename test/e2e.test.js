@@ -162,3 +162,14 @@ test('importar planilha pelo painel exige login e rejeita arquivo ausente', asyn
   assert.equal((await call('/api/importar', { method: 'POST', form: new FormData(), headers: { cookie: '' } })).status, 401);
   assert.equal((await call('/api/importar', { method: 'POST', form: new FormData() })).status, 400);
 });
+
+test('integrações: exige login, grava chave (mascarada) e ativa o provedor na hora', async () => {
+  assert.equal((await call('/api/integracoes', { headers: { cookie: '' } })).status, 401);
+  const wa0 = process.env.WA_PROVIDER; delete process.env.WA_PROVIDER; // o teste usa 'sim' fixo; aqui queremos a detecção automática
+  const r = await call('/api/integracoes', { method: 'PUT', body: { EVOLUTION_URL: 'http://evo:8080', EVOLUTION_KEY: 'chave-secreta-1234', FOO: 'x' } });
+  const k = r.body.find((x) => x.chave === 'EVOLUTION_KEY'); assert.equal(k.valor, '••••1234'); assert.ok(!JSON.stringify(r.body).includes('chave-secreta'));
+  assert.ok(r.body.find((x) => x.chave === 'EVOLUTION_WEBHOOK_TOKEN').definido, 'token do webhook gerado');
+  assert.equal((await call('/api/status')).body.whatsapp, 'evolution');
+  await call('/api/integracoes', { method: 'PUT', body: { EVOLUTION_KEY: '', EVOLUTION_URL: '' } });
+  assert.equal((await call('/api/status')).body.whatsapp, 'sim'); process.env.WA_PROVIDER = wa0;
+});
