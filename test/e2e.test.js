@@ -190,7 +190,7 @@ test('limpar evento: exige confirmação, faz backup e mantém só os dados das 
 
 test('central de informações: modelos em rascunho, publicar, aparece no portal e no bot; lacuna bloqueia envio', async () => {
   assert.equal((await call('/api/infos', { headers: { cookie: '' } })).status, 401);
-  const m = await call('/api/infos/modelos', { method: 'POST', body: {} }); assert.ok(m.body.criados >= 8);
+  const m = await call('/api/infos/modelos', { method: 'POST', body: {} }); assert.ok(m.body.criados >= 12);
   let lista = (await call('/api/infos')).body.itens; assert.ok(lista.every((i) => !i.publicado), 'modelos entram como rascunho');
   const quando = lista.find((i) => i.titulo === 'O que levar');
   const fd = new FormData(); fd.append('titulo', 'O que levar'); fd.append('categoria', 'O que levar'); fd.append('corpo', 'Colchão e lanterna.'); fd.append('publicado', '1'); fd.append('fixado', '1'); fd.append('imagem', png(), 'lista.png');
