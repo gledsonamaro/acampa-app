@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { db, save, all, one, now, uid, FILES_DIR, normTel, setting, telKey } from './db.js';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-export const provider = () => process.env.WA_PROVIDER || (process.env.WA_TOKEN ? 'cloud' : 'sim');
+export const provider = () => process.env.WA_PROVIDER || (process.env.EVOLUTION_URL && process.env.EVOLUTION_KEY ? 'evolution' : process.env.WA_TOKEN ? 'cloud' : 'sim');
 
 const cfg = () => ({ token: process.env.WA_TOKEN, phoneId: process.env.WA_PHONE_ID });
 
@@ -15,6 +15,31 @@ export function dentroDaJanela(tel) {
   const r = one(`SELECT MAX(created_at) t FROM messages WHERE direcao='in' AND telefone=?`, normTel(tel));
   return !!r?.t && now() - r.t < 24 * 3600 * 1000;
 }
+
+// ---------- Evolution API (WhatsApp não oficial, auto-hospedada) ----------
+const evo = () => ({ url: (process.env.EVOLUTION_URL || '').replace(/\/$/, ''), key: process.env.EVOLUTION_KEY, inst: process.env.EVOLUTION_INSTANCE || 'acampa' });
+export async function evoCall(method, caminho, body) {
+  const { url, key } = evo();
+  const res = await fetch(url + caminho, { method, headers: { apikey: key, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j?.response?.message?.[0]?.toString?.() || j?.message || `Evolution HTTP ${res.status}`);
+  return j;
+}
+export async function evoEstado() { try { return (await evoCall('GET', `/instance/connectionState/${evo().inst}`))?.instance?.state || 'desconhecido'; } catch (e) { return 'erro: ' + e.message; } }
+/** Cria a instância (se não existir) e devolve o QR code para o organizador escanear com o WhatsApp do número do evento. */
+export async function evoConectar(webhookUrl) {
+  const { inst } = evo();
+  let estado = await evoEstado();
+  if (/erro|404|not/i.test(estado)) {
+    await evoCall('POST', '/instance/create', { instanceName: inst, integration: 'WHATSAPP-BAILEYS', qrcode: true, rejectCall: false, groupsIgnore: true, alwaysOnline: false, readMessages: false,
+      webhook: { url: webhookUrl, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] } });
+    estado = await evoEstado();
+  } else { await evoCall('POST', `/webhook/set/${inst}`, { webhook: { enabled: true, url: webhookUrl, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] } }).catch(() => {}); }
+  if (estado === 'open') return { estado };
+  const q = await evoCall('GET', `/instance/connect/${inst}`);
+  return { estado, qr: q.base64 || null, codigo: q.pairingCode || q.code || null };
+}
+const evoNumero = (n) => normTel(n);
 
 async function graph(pathname, body, isForm) {
   const { token } = cfg();
@@ -49,7 +74,17 @@ export async function send(telefone, texto, opts = {}) {
   const to = normTel(telefone);
   if (!to) throw new Error('Telefone inválido');
   let waId = null;
-  if (provider() === 'cloud') {
+  if (provider() === 'evolution') {
+    const { inst } = evo();
+    if (opts.imagem) {
+      const buf = fs.readFileSync(path.join(FILES_DIR, opts.imagem));
+      const j = await evoCall('POST', `/message/sendMedia/${inst}`, { number: evoNumero(to), mediatype: 'image', mimetype: mimeFromName(opts.imagem), caption: String(texto).slice(0, 1024), media: buf.toString('base64'), fileName: path.basename(opts.imagem) });
+      waId = j?.key?.id;
+    } else {
+      const j = await evoCall('POST', `/message/sendText/${inst}`, { number: evoNumero(to), text: String(texto).slice(0, 4000) });
+      waId = j?.key?.id;
+    }
+  } else if (provider() === 'cloud') {
     const { phoneId } = cfg();
     if (!dentroDaJanela(to)) {
       const tpl = setting('wa_template_aviso');
@@ -133,4 +168,28 @@ export function parseWebhook(body) {
     }
   }
   return out;
+}
+
+/** Webhook da Evolution (MESSAGES_UPSERT) → lista de mensagens simples (ignora grupos e mensagens enviadas por nós). */
+export function parseEvolution(body) {
+  const ev = String(body?.event || '').toLowerCase().replace(/_/g, '.');
+  if (ev && !ev.includes('messages.upsert')) return [];
+  const arr = Array.isArray(body?.data) ? body.data : [body?.data].filter(Boolean);
+  const out = [];
+  for (const d of arr) {
+    const k = d.key || {};
+    if (k.fromMe || !k.remoteJid || String(k.remoteJid).includes('@g.us') || String(k.remoteJid).includes('status@broadcast')) continue;
+    const jid = /@lid$/.test(k.remoteJid) ? (k.remoteJidAlt || d.senderPn || k.participantPn || '') : k.remoteJid;
+    const tel = String(jid).split('@')[0].replace(/\D/g, '');
+    if (!tel) continue;
+    const m = d.message || {};
+    const texto = m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.documentMessage?.caption || m.buttonsResponseMessage?.selectedDisplayText || m.listResponseMessage?.title || '';
+    const midia = m.imageMessage ? { mime: m.imageMessage.mimetype || 'image/jpeg' } : m.documentMessage ? { mime: m.documentMessage.mimetype || 'application/pdf' } : null;
+    out.push({ wa_id: k.id, telefone: tel, nome: d.pushName, tipo: midia ? 'image' : 'text', texto, evoKey: midia ? { key: k, message: m } : null, mime: midia?.mime || null });
+  }
+  return out;
+}
+export async function baixarMidiaEvolution(evoKey, mimeHint) {
+  const j = await evoCall('POST', `/chat/getBase64FromMediaMessage/${evo().inst}`, { message: { key: evoKey.key }, convertToMp4: false });
+  return { buf: Buffer.from(String(j.base64 || '').replace(/^data:[^,]+,/, ''), 'base64'), mime: j.mimetype || mimeHint || 'image/jpeg' };
 }

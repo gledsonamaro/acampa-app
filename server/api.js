@@ -11,9 +11,9 @@ import { processarComprovante, aprovarRevisao, rejeitarRevisao } from './receipt
 import { selecionar, criarAviso, despachar, destinatarios } from './notices.js';
 import { perguntar, resumoGeral } from './assistant.js';
 import { RELATORIOS, csv } from './reports.js';
-import { send, provider, salvarArquivo, extFromMime } from './whatsapp.js';
+import { send, provider, salvarArquivo, extFromMime, evoConectar, evoEstado } from './whatsapp.js';
 import { receberMensagem, linkPortal, notificarRevisao } from './bot.js';
-import { claudeEnabled } from './claude.js';
+import { claudeEnabled, aiProvider } from './claude.js';
 import { sincronizar, statusSync } from './sync.js';
 import { importar } from './import.js';
 import { semear, salvarSetor, voluntariosDe, enviarTarefa, atualizarTarefa, telefoneDoSetor } from './setores.js';
@@ -70,7 +70,7 @@ export function apiRouter() {
   r.use((req, res, next) => { const u = verificarSessao(cookieTok(req)); if (!u) return res.status(401).json({ erro: 'Faça login' }); req.user = u; next(); });
   r.use(express.json({ limit: '2mb' }));
 
-  r.get('/status', (req, res) => res.json({ ia: claudeEnabled(), whatsapp: provider(), sync: statusSync(), usuario: req.user, hora: now(), statuses: STATUS, evento: setting('evento_nome'), publicUrl: process.env.PUBLIC_URL || null }));
+  r.get('/status', (req, res) => res.json({ ia: claudeEnabled(), ia_provedor: aiProvider(), whatsapp: provider(), sync: statusSync(), usuario: req.user, hora: now(), statuses: STATUS, evento: setting('evento_nome'), publicUrl: process.env.PUBLIC_URL || null }));
 
   r.get('/stream', (req, res) => {
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -189,6 +189,13 @@ export function apiRouter() {
   r.get('/inbox/:tel', (req, res) => res.json(all('SELECT * FROM messages WHERE telefone=? AND deleted=0 ORDER BY created_at LIMIT 300', normTel(req.params.tel))));
   r.post('/inbox/:tel/enviar', wrap(async (req, res) => { await send(req.params.tel, req.body.texto); res.json({ ok: true }); }));
   r.post('/inbox/:tel/bot', wrap((req, res) => { db.prepare('DELETE FROM bot_state WHERE telefone=?').run(normTel(req.params.tel)); res.json({ ok: true }); }));
+
+  r.get('/wa/evolution', wrap(async (req, res) => { if (provider() !== 'evolution') return res.json({ ativo: false }); res.json({ ativo: true, estado: await evoEstado() }); }));
+  r.post('/wa/evolution/conectar', wrap(async (req, res) => {
+    if (provider() !== 'evolution') throw new Error('Evolution não configurada (EVOLUTION_URL / EVOLUTION_KEY)');
+    const interno = process.env.EVOLUTION_WEBHOOK_BASE || `http://${process.env.HOSTNAME || 'acampa'}:${process.env.PORT || 3000}`;
+    res.json(await evoConectar(`${interno}/webhook/evolution?token=${process.env.EVOLUTION_WEBHOOK_TOKEN || ''}`));
+  }));
   r.post('/wa/simular', upload.single('arquivo'), wrap(async (req, res) => {
     if (provider() !== 'sim') throw new Error('Simulador só no modo WA_PROVIDER=sim');
     await receberMensagem({ telefone: req.body.telefone, nome: req.body.nome, tipo: req.file ? 'image' : 'text', texto: req.body.texto || '', buf: req.file ? lerArquivo(req.file) : null, mime: req.file?.mimetype, wa_id: 'sim-in-' + crypto.randomBytes(4).toString('hex') });

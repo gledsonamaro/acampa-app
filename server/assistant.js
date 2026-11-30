@@ -40,6 +40,7 @@ const TOOLS = [
 ];
 
 function executar(nome, input, ctx) {
+  if (typeof input.filtro === 'string') { try { input = { ...input, filtro: JSON.parse(input.filtro) }; } catch { input = { ...input, filtro: {} }; } }
   switch (nome) {
     case 'buscar_pessoas': return buscar(input.consulta).map(brief);
     case 'situacao_pessoa': { const p = get('people', input.id); if (!p) return { erro: 'não encontrada' }; return { ...brief(p), financeiro: finance(p.id), familia: familia(p).map(brief), autorizacao: autorizacaoDe(p.id)?.status || null, medico: { medicamento: p.medicamento, alergias: p.alergias } }; }

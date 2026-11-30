@@ -7,7 +7,7 @@ import { apiRouter, verificarSessao } from './api.js';
 import { portalRouter } from './portal.js';
 import { publicoRouter } from './publico.js';
 import { aplicar, mudancasDesde, arquivosDe, sincronizar } from './sync.js';
-import { assinaturaValida, parseWebhook, baixarMidia, provider } from './whatsapp.js';
+import { assinaturaValida, parseWebhook, baixarMidia, provider, parseEvolution, baixarMidiaEvolution } from './whatsapp.js';
 import { receberMensagem } from './bot.js';
 import { despachar } from './notices.js';
 
@@ -41,6 +41,21 @@ app.post('/webhook/whatsapp', express.raw({ type: '*/*', limit: '5mb' }), (req, 
   })();
 });
 
+// ---- Webhook da Evolution API (autenticado por token na URL) ----
+app.post('/webhook/evolution', express.json({ limit: '25mb' }), (req, res) => {
+  const tok = process.env.EVOLUTION_WEBHOOK_TOKEN || '';
+  if (!tok || req.query.token !== tok) return res.sendStatus(401);
+  res.sendStatus(200);
+  (async () => {
+    for (const m of parseEvolution(req.body)) {
+      try {
+        let buf = null, mime = m.mime;
+        if (m.evoKey) { const d = await baixarMidiaEvolution(m.evoKey, m.mime); buf = d.buf; mime = d.mime; }
+        await receberMensagem({ ...m, buf, mime });
+      } catch (e) { audit('webhook-evolution', 'erro', e.message); }
+    }
+  })();
+});
 // ---- Sincronização (nuvem recebe/entrega para instâncias locais) ----
 const syncAuth = (req, res, next) => (process.env.SYNC_TOKEN && req.headers.authorization === `Bearer ${process.env.SYNC_TOKEN}` ? next() : res.status(401).json({ erro: 'token inválido' }));
 app.post('/api/sync/push', syncAuth, express.json({ limit: '50mb' }), (req, res) => {
