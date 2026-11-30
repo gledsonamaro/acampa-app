@@ -1,0 +1,41 @@
+# Acampa ao lado do Traefik que já existe na VPS (rede event-os_edge, resolvedor "le").
+# Código extraído em /opt/acampa-src. Variáveis: ACAMPA_HOST, ADMIN_PASSWORD, SYNC_TOKEN.
+name: acampa
+services:
+  acampa:
+    build:
+      context: /opt/acampa-src/acampa
+      dockerfile_inline: |
+        FROM node:22-alpine
+        WORKDIR /app
+        COPY package.json ./
+        RUN npm install --omit=dev --no-audit --no-fund
+        COPY server ./server
+        COPY public ./public
+        ENV DATA_DIR=/data PORT=3000
+        CMD ["node","--disable-warning=ExperimentalWarning","server/index.js"]
+    restart: unless-stopped
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      SYNC_TOKEN: ${SYNC_TOKEN}
+      PUBLIC_URL: https://${ACAMPA_HOST}
+      WA_PROVIDER: sim
+      WA_VERIFY_TOKEN: acampa-verify
+      DATA_DIR: /data
+    volumes: [acampa-data:/data]
+    networks: [edge]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=event-os_edge
+      - traefik.http.routers.acampa.rule=Host(`${ACAMPA_HOST}`)
+      - traefik.http.routers.acampa.entrypoints=websecure
+      - traefik.http.routers.acampa.tls.certresolver=le
+      - traefik.http.services.acampa.loadbalancer.server.port=3000
+    mem_limit: 512m
+    cpus: 0.8
+networks:
+  edge:
+    external: true
+    name: event-os_edge
+volumes:
+  acampa-data:

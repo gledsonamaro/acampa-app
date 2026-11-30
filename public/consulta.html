@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consultar inscrição</title><link rel="icon" href="/icon.svg"><meta name="theme-color" content="#2f7d4f"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css"></head>
+<body><header class="top"><b>🏕️ Consultar minha inscrição</b></header><main style="max-width:460px">
+<div class="card" id="p1"><p>Digite seu CPF. Se houver cadastro, enviamos um código para o WhatsApp cadastrado.</p><label>CPF</label><input id="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"><p><button id="b1">Enviar código</button></p></div>
+<div class="card" id="p2" hidden><p id="m2"></p><label>Código de 6 dígitos</label><input id="cod" inputmode="numeric" maxlength="6"><p><button id="b2">Confirmar</button></p></div>
+<div class="card" id="p3" hidden></div><p id="e" class="bad-t small"></p>
+<p class="small mut">Sem cadastro? Mande "1" no WhatsApp da organização para se inscrever.</p></main>
+<script>
+const $=s=>document.querySelector(s),h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function post(u,b){const r=await fetch('/api/publico/'+u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw new Error(j.erro);return j}
+$('#b1').onclick=async()=>{$('#e').textContent='';try{const j=await post('consulta',{cpf:$('#cpf').value});$('#m2').textContent=j.mensagem;$('#p2').hidden=false}catch(e){$('#e').textContent=e.message}};
+$('#b2').onclick=async()=>{$('#e').textContent='';try{const j=await post('verificar',{cpf:$('#cpf').value,codigo:$('#cod').value});$('#p1').hidden=$('#p2').hidden=true;$('#p3').hidden=false;
+$('#p3').innerHTML=`<h2>Olá, ${h(j.nome)}!</h2><p>${j.ativo?'<span class="pill">✅ Cadastro ativo</span>':'<span class="pill bad">Cadastro não ativo</span>'} <span class="pill mut">${h(j.status)}</span></p><p>${j.isento?'🎟️ Isento de pagamento':j.falta>0?`💰 Falta pagar R$ ${j.falta.toFixed(2).replace('.',',')}`:'✅ Pagamento em dia'}</p>${j.pendencias.filter(x=>!/^Pagamento/.test(x)).length?`<div class="alert">Falta: ${j.pendencias.filter(x=>!/^Pagamento/.test(x)).map(h).join(', ')}</div>`:''}<a class="btn" href="${j.portal}">Abrir minha inscrição</a>`}catch(e){$('#e').textContent=e.message}};
+</script></body></html>
