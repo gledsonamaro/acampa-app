@@ -66,7 +66,7 @@ export async function gemini({ system, messages, tools, maxTokens = 1500, signal
     for (const b of blocos) {
       if (b.type === 'text') parts.push({ text: b.text });
       else if (b.type === 'image' || b.type === 'document') parts.push({ inlineData: { mimeType: b.source.media_type, data: b.source.data } });
-      else if (b.type === 'tool_use') { nomes[b.id] = b.name; parts.push({ functionCall: { name: b.name, args: b.input || {} } }); }
+      else if (b.type === 'tool_use') { nomes[b.id] = b.name; parts.push({ functionCall: { name: b.name, args: b.input || {} }, ...(b._sig ? { thoughtSignature: b._sig } : {}) }); }
       else if (b.type === 'tool_result') { let r; try { r = JSON.parse(b.content); } catch { r = b.content; } parts.push({ functionResponse: { name: nomes[b.tool_use_id] || 'ferramenta', response: { result: r } } }); }
     }
     return { role: m.role === 'assistant' ? 'model' : 'user', parts };
@@ -78,14 +78,14 @@ export async function gemini({ system, messages, tools, maxTokens = 1500, signal
     method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY || '' },
     body: JSON.stringify(body), signal: signal || AbortSignal.timeout(60000),
   });
-  if (!res.ok) throw new Error(`Gemini API ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) throw new Error(`Gemini API ${res.status}: ${(await res.text()).replace(/\s+/g, ' ').slice(0, 500)}`);
   const j = await res.json();
   const parts = j.candidates?.[0]?.content?.parts || [];
   const content = [];
   let n = 0;
   for (const p of parts) {
     if (p.text) content.push({ type: 'text', text: p.text });
-    if (p.functionCall) content.push({ type: 'tool_use', id: `g${Date.now()}_${n++}`, name: p.functionCall.name, input: p.functionCall.args || {} });
+    if (p.functionCall) content.push({ type: 'tool_use', id: `g${Date.now()}_${n++}`, name: p.functionCall.name, input: p.functionCall.args || {}, ...(p.thoughtSignature ? { _sig: p.thoughtSignature } : {}) }); // Gemini 3 exige devolver a assinatura do raciocínio
   }
   if (!content.length) throw new Error(`Gemini não respondeu (${j.promptFeedback?.blockReason || j.candidates?.[0]?.finishReason || 'sem conteúdo'})`);
   return { content, stop_reason: content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn' };

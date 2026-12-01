@@ -16,8 +16,8 @@ before(async () => {
     const j = JSON.parse(b); gReqs.push({ url: req.url, key: req.headers['x-goog-api-key'], body: j });
     const txt = JSON.stringify(j.contents);
     let parts;
-    if (txt.includes('functionResponse')) parts = [{ text: 'Há 1 comprovante em revisão.' }];
-    else if (txt.includes('quantos comprovantes')) parts = [{ functionCall: { name: 'comprovantes_em_revisao', args: {} } }];
+    if (txt.includes('functionResponse')) { if (!txt.includes('SIG123')) { res.statusCode = 400; return res.end(JSON.stringify({ error: { message: 'Function call is missing a thought_signature' } })); } parts = [{ text: 'Há 1 comprovante em revisão.' }]; }
+    else if (txt.includes('quantos comprovantes')) parts = [{ functionCall: { name: 'comprovantes_em_revisao', args: {} }, thoughtSignature: 'SIG123' }];
     else if (txt.includes('eh_comprovante')) parts = [{ text: '```json\n' + JSON.stringify({ eh_comprovante: true, tipo_documento: 'comprovante_pagamento', pagamento_concluido: true, valor: 210, data: hoje, forma: 'Pix', pagador_nome: 'Ana Gemini', destinatario_nome: 'Associacao Camp', destinatario_chave: '12345678000199', id_transacao: 'GEM-1', legibilidade: 0.95, suspeita_edicao: false }) + '\n```' }];
     else parts = [{ text: 'Olá do Gemini' }];
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ candidates: [{ content: { parts } }] }));
