@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, FILES_DIR, audit, now, all, one, DEFAULT_SETTINGS, carregarSegredos } from './db.js';
-import { apiRouter, verificarSessao } from './api.js';
+import { apiRouter, verificarSessao, sessaoDe } from './api.js';
+import * as siteMod from './site.js';
 import { portalRouter } from './portal.js';
 import { publicoRouter } from './publico.js';
+import { reembolsoRouter } from './reembolso.js';
 import { aplicar, mudancasDesde, arquivosDe, sincronizar } from './sync.js';
 import { assinaturaValida, parseWebhook, baixarMidia, provider, parseEvolution, baixarMidiaEvolution } from './whatsapp.js';
 import { receberMensagem } from './bot.js';
@@ -69,21 +71,39 @@ app.put('/api/sync/file/:name', syncAuth, express.raw({ type: '*/*', limit: '20m
 app.get('/api/sync/file/:name', syncAuth, (req, res) => { const f = path.join(FILES_DIR, path.basename(req.params.name)); fs.existsSync(f) ? res.sendFile(f) : res.sendStatus(404); });
 
 // ---- Portal e painel ----
+app.get('/api/site-publico', (req, res) => {
+  const tok = (req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).find(([k]) => k === 'sess')?.[1];
+  res.json(siteMod.publico(req.query.preview === '1' && !!sessaoDe(tok)));
+});
 app.use('/api/portal', portalRouter());
 app.use('/api/publico', publicoRouter());
+app.use('/api/reembolso', reembolsoRouter());
 app.use('/api', apiRouter());
 
-// Arquivos (RG, comprovantes) só para a organização logada — nunca públicos.
+// Arquivos (RG, comprovantes) só para a organização logada. Editores só veem imagens do site/informações.
 app.get('/files/:name', (req, res) => {
   const tok = (req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).find(([k]) => k === 'sess')?.[1];
-  if (!verificarSessao(tok)) return res.sendStatus(401);
-  const f = path.join(FILES_DIR, path.basename(req.params.name));
+  const ses = sessaoDe(tok); if (!ses) return res.sendStatus(401);
+  const nome = path.basename(req.params.name);
+  if (ses.papel === 'editor' && !siteMod.arquivoDeEditor(nome)) return res.sendStatus(403);
+  const f = path.join(FILES_DIR, nome);
   res.set('Cache-Control', 'private, max-age=3600');
   fs.existsSync(f) ? res.sendFile(f) : res.sendStatus(404);
 });
+// Imagens da página pública: só arquivos que fazem parte do site.
+app.get('/site-img/:name', (req, res) => {
+  const nome = path.basename(req.params.name);
+  if (!siteMod.arquivoDoSite(nome)) return res.sendStatus(404);
+  const f = path.join(FILES_DIR, nome); if (!fs.existsSync(f)) return res.sendStatus(404);
+  res.set('Cache-Control', 'public, max-age=86400'); res.sendFile(f);
+});
 
+app.get('/reembolso/:token', (req, res) => res.sendFile(path.join(__dir, '../public/reembolso.html')));
 app.get('/p/:token', (req, res) => res.sendFile(path.join(__dir, '../public/portal.html')));
-app.use(express.static(path.join(__dir, '../public'), { extensions: ['html'] }));
+app.get('/', (req, res) => res.sendFile(path.join(__dir, '../public/landing.html')));
+app.get(['/painel', '/editor'], (req, res) => res.sendFile(path.join(__dir, '../public/index.html')));
+app.get('/convite/:token', (req, res) => res.sendFile(path.join(__dir, '../public/convite.html')));
+app.use(express.static(path.join(__dir, '../public'), { extensions: ['html'], index: false }));
 
 app.use((err, req, res, next) => { audit('http', 'erro', err.message); res.status(err.status || 500).json({ erro: err.message }); });
 

@@ -18,18 +18,27 @@ import { sincronizar, statusSync } from './sync.js';
 import { importar } from './import.js';
 import { resetarEvento } from './reset.js';
 import * as infosMod from './infos.js';
-import { semear, salvarSetor, voluntariosDe, enviarTarefa, atualizarTarefa, telefoneDoSetor } from './setores.js';
+import { semear, salvarSetor, voluntariosDe, enviarTarefa, atualizarTarefa, telefoneDoSetor, membrosDe, adicionarMembro, removerMembro, marcarSubtarefa, adicionarSubtarefa, subtarefasDe } from './setores.js';
+import * as compras from './compras.js';
+import * as cardapioMod from './cardapio.js';
+import * as usuariosMod from './usuarios.js';
+import * as siteMod from './site.js';
 
 const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(process.env.ADMIN_PASSWORD || 'dev').digest('hex');
-const assinar = (u) => { const b = Buffer.from(JSON.stringify({ u, exp: Date.now() + 14 * 864e5 })).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); };
-export function verificarSessao(tok) {
+const assinar = (u, papel = 'admin', uid = null) => { const b = Buffer.from(JSON.stringify({ u, papel, uid, exp: Date.now() + 14 * 864e5 })).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); };
+/** Sessão válida → { u, papel, uid }. Tokens antigos (sem papel) eram do administrador. Editor só vale se o usuário continuar ativo. */
+export function sessaoDe(tok) {
   if (!tok) return null;
-  const [b, s] = tok.split('.');
-  const ok = s && crypto.createHmac('sha256', SECRET).update(b).digest('base64url') === s;
-  if (!ok) return null;
-  const d = JSON.parse(Buffer.from(b, 'base64url').toString());
-  return d.exp > Date.now() ? d.u : null;
+  const [b, s] = String(tok).split('.');
+  if (!s || crypto.createHmac('sha256', SECRET).update(b).digest('base64url') !== s) return null;
+  let d; try { d = JSON.parse(Buffer.from(b, 'base64url').toString()); } catch { return null; }
+  if (!(d.exp > Date.now())) return null;
+  const papel = d.papel || 'admin';
+  if (papel === 'editor' && !usuariosMod.ativo(d.uid)) return null;
+  return { u: d.u, papel, uid: d.uid || null };
 }
+export const verificarSessao = (tok) => { const x = sessaoDe(tok); return x && x.papel === 'admin' ? x.u : null; };
+const permitidoEditor = (p) => !/^\/infos\/[^/]+\/enviar$/.test(p) && /^\/(status|logout|infos|cardapio|site)(\/|$)/.test(p);
 const cookieTok = (req) => (req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).find(([k]) => k === 'sess')?.[1] || req.headers['x-auth'];
 
 export const MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'image/heic', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
@@ -39,7 +48,7 @@ export const upload = multer({
 });
 export const lerArquivo = (f) => fs.readFileSync(f.path);
 
-const wrap = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch((e) => { audit('api', 'erro', `${req.method} ${req.path}: ${e.message}`); res.status(e.status || 400).json({ erro: e.message }); });
+const wrap = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch((e) => { audit('api', 'erro', `${req.method} ${req.path}: ${e.message}`); res.status(e.status || 400).json({ erro: e.message, ...(e.extra || {}) }); });
 
 export function pessoaCompleta(id) {
   const p = get('people', id);
@@ -69,10 +78,27 @@ export function apiRouter() {
   r.post('/logout', (req, res) => { res.setHeader('Set-Cookie', 'sess=; Max-Age=0; Path=/'); res.json({ ok: true }); });
 
   // ---- tudo abaixo exige sessão ----
-  r.use((req, res, next) => { const u = verificarSessao(cookieTok(req)); if (!u) return res.status(401).json({ erro: 'Faça login' }); req.user = u; next(); });
+  r.post('/editor/login', express.json(), wrap((req, res) => {
+    const u = usuariosMod.login(req.body.email, req.body.senha, req.ip);
+    const t = assinar(u.nome || u.email, 'editor', u.id);
+    res.setHeader('Set-Cookie', `sess=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${14 * 86400}`);
+    res.json({ ok: true, nome: u.nome });
+  }));
+  r.get('/convite/:token', (req, res) => { const u = usuariosMod.conviteInfo(req.params.token); if (!u) return res.status(410).json({ erro: 'Convite inválido, já usado ou expirado. Peça um novo link ao administrador.' }); res.json({ nome: u.nome || '', evento: setting('evento_nome') }); });
+  r.post('/convite/:token', express.json(), wrap((req, res) => {
+    const u = usuariosMod.aceitar({ token: req.params.token, email: req.body.email, nome: req.body.nome, senha: req.body.senha });
+    const t = assinar(u.nome || u.email, 'editor', u.id);
+    res.setHeader('Set-Cookie', `sess=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${14 * 86400}`);
+    res.json({ ok: true });
+  }));
+  r.use((req, res, next) => {
+    const ses = sessaoDe(cookieTok(req)); if (!ses) return res.status(401).json({ erro: 'Faça login' });
+    if (ses.papel === 'editor' && !permitidoEditor(req.path)) return res.status(403).json({ erro: 'Seu acesso é só para editar o site, as informações e o cardápio.' });
+    req.user = ses.u; req.papel = ses.papel; next();
+  });
   r.use(express.json({ limit: '2mb' }));
 
-  r.get('/status', (req, res) => res.json({ ia: claudeEnabled(), ia_provedor: aiProvider(), whatsapp: provider(), sync: statusSync(), usuario: req.user, hora: now(), statuses: STATUS, evento: setting('evento_nome'), evento_inicio: setting('evento_inicio'), evento_fim: setting('evento_fim'), publicUrl: process.env.PUBLIC_URL || null }));
+  r.get('/status', (req, res) => res.json({ ia: claudeEnabled(), ia_provedor: aiProvider(), whatsapp: provider(), sync: statusSync(), usuario: req.user, papel: req.papel, hora: now(), statuses: STATUS, evento: setting('evento_nome'), evento_inicio: setting('evento_inicio'), evento_fim: setting('evento_fim'), publicUrl: process.env.PUBLIC_URL || null }));
 
   r.get('/stream', (req, res) => {
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -216,21 +242,27 @@ export function apiRouter() {
   // ---------- setores e tarefas ----------
   r.get('/setores', (req, res) => {
     semear();
-    res.json(all('SELECT * FROM setores WHERE deleted=0 ORDER BY nome COLLATE NOCASE').map((s) => ({ ...s, telefone: telefoneDoSetor(s), voluntarios: voluntariosDe(s).length,
+    res.json(all('SELECT * FROM setores WHERE deleted=0 ORDER BY nome COLLATE NOCASE').map((s) => ({ ...s, telefone: telefoneDoSetor(s), time: membrosDe(s.id), voluntarios: voluntariosDe(s).length,
       pendentes: one(`SELECT COUNT(*) n FROM tarefas WHERE setor_id=? AND deleted=0 AND status!='feita'`, s.id).n, feitas: one(`SELECT COUNT(*) n FROM tarefas WHERE setor_id=? AND deleted=0 AND status='feita'`, s.id).n })));
   });
-  r.get('/setores/:id', (req, res) => { const s = get('setores', req.params.id); if (!s) return res.status(404).json({ erro: 'não encontrado' }); res.json({ ...s, telefone: telefoneDoSetor(s), voluntarios: voluntariosDe(s).map((p) => ({ id: p.id, nome: p.nome, whatsapp: p.whatsapp })) }); });
-  r.post('/setores', wrap((req, res) => { const s = salvarSetor({ ...req.body, id: undefined }); audit(req.user, 'criar_setor', s.id); res.json(s); }));
-  r.put('/setores/:id', wrap((req, res) => { const s = salvarSetor({ ...req.body, id: req.params.id }); audit(req.user, 'editar_setor', s.id); res.json(s); }));
+  r.get('/setores/:id', (req, res) => { const s = get('setores', req.params.id); if (!s) return res.status(404).json({ erro: 'não encontrado' }); res.json({ ...s, telefone: telefoneDoSetor(s), time: membrosDe(s.id), voluntarios: voluntariosDe(s).map((p) => ({ id: p.id, nome: p.nome, whatsapp: p.whatsapp })) }); });
+  r.post('/setores', wrap((req, res) => { const s = salvarSetor({ ...req.body, id: undefined }, { confirmar: !!req.body.confirmar }); audit(req.user, 'criar_setor', s.id); res.json(s); }));
+  r.put('/setores/:id', wrap((req, res) => { const s = salvarSetor({ ...req.body, id: req.params.id }, { confirmar: !!req.body.confirmar }); audit(req.user, 'editar_setor', s.id); res.json(s); }));
+  r.post('/setores/:id/time', wrap((req, res) => { const m = adicionarMembro({ ...req.body, setor_id: req.params.id, confirmar: !!req.body.confirmar }); audit(req.user, 'time_add', { setor: req.params.id, m: m.id }); res.json(m); }));
+  r.delete('/setores/:id/time/:mid', wrap((req, res) => { removerMembro(req.params.mid); res.json({ ok: true }); }));
   r.delete('/setores/:id', wrap((req, res) => { softDelete('setores', req.params.id); res.json({ ok: true }); }));
-  r.get('/tarefas', (req, res) => res.json(all(`SELECT t.*, s.nome setor, s.responsavel_nome FROM tarefas t JOIN setores s ON s.id=t.setor_id WHERE t.deleted=0 ${req.query.setor ? 'AND t.setor_id=?' : ''} ORDER BY t.numero DESC LIMIT 300`, ...(req.query.setor ? [req.query.setor] : []))));
+  r.get('/tarefas', (req, res) => res.json(all(`SELECT t.*, s.nome setor, s.responsavel_nome FROM tarefas t JOIN setores s ON s.id=t.setor_id WHERE t.deleted=0 ${req.query.setor ? 'AND t.setor_id=?' : ''} ORDER BY t.numero DESC LIMIT 300`, ...(req.query.setor ? [req.query.setor] : [])).map((t) => ({ ...t, subtarefas: subtarefasDe(t.id) }))));
   r.post('/tarefas', upload.single('imagem'), wrap(async (req, res) => {
     const b = req.body; const ids = typeof b.setor_ids === 'string' ? JSON.parse(b.setor_ids) : b.setor_ids;
-    const out = enviarTarefa({ setor_ids: ids, titulo: b.titulo, descricao: b.descricao, prazo: b.prazo, imagem: req.file?.filename, autor: req.user });
+    const subs = typeof b.subtarefas === 'string' ? (b.subtarefas.trim().startsWith('[') ? JSON.parse(b.subtarefas) : b.subtarefas.split('\n')) : (b.subtarefas || []);
+    const out = enviarTarefa({ setor_ids: ids, titulo: b.titulo, descricao: b.descricao, prazo: b.prazo, imagem: req.file?.filename, autor: req.user, subtarefas: subs, enviar: b.enviar !== '0', incluir_time: b.incluir_time === '1' });
     if (process.env.WA_DISPATCH !== '0') despachar({ pausaMs: 300 }).catch((e) => audit('tarefas', 'erro', e.message));
     res.json(out);
   }));
   r.post('/tarefas/:id/status', wrap((req, res) => res.json(atualizarTarefa(req.params.id, req.body.status, req.user))));
+  r.post('/tarefas/:id/subtarefas', wrap((req, res) => res.json(adicionarSubtarefa(req.params.id, req.body.titulo))));
+  r.post('/subtarefas/:id/marcar', wrap((req, res) => res.json(marcarSubtarefa(req.params.id, !!req.body.feita, req.user))));
+  r.delete('/subtarefas/:id', wrap((req, res) => { softDelete('subtarefas', req.params.id); res.json({ ok: true }); }));
   r.delete('/tarefas/:id', wrap((req, res) => { softDelete('tarefas', req.params.id); res.json({ ok: true }); }));
 
 
@@ -249,6 +281,64 @@ export function apiRouter() {
     if (process.env.WA_DISPATCH !== '0') despachar().catch((e) => audit('infos', 'erro', e.message));
     res.json(out);
   }));
+
+
+  // ---------- compras e reembolsos ----------
+  r.get('/compras', (req, res) => res.json(compras.listasComTotais().map((l) => ({ ...l, link: `${(process.env.PUBLIC_URL || '').replace(/\/$/, '')}/reembolso/${l.token}` }))));
+  r.post('/compras', wrap((req, res) => { const l = compras.criarLista({ setor_id: req.body.setor_id, titulo: req.body.titulo, texto: req.body.texto, origem: 'painel', autor: req.user }); audit(req.user, 'lista_compra', l.id); res.json(l); }));
+  r.put('/compras/:id', wrap((req, res) => { const l = get('listas_compra', req.params.id); if (!l) throw new Error('Não encontrada'); const st = req.body.status; if (st && !['pendente', 'aprovada', 'comprada', 'fechada'].includes(st)) throw new Error('Status inválido'); save('listas_compra', { id: l.id, ...(st ? { status: st } : {}), ...(req.body.titulo ? { titulo: req.body.titulo } : {}), ...(req.body.obs !== undefined ? { obs: req.body.obs } : {}) }); res.json(get('listas_compra', l.id)); }));
+  r.post('/compras/:id/itens', wrap((req, res) => { const novos = compras.parseItens(req.body.texto); if (!novos.length) throw new Error('Escreva ao menos um item'); const n = compras.itensDe(req.params.id).length; novos.forEach((i, k) => save('itens_compra', { lista_id: req.params.id, item: i.item, quantidade: i.quantidade, ordem: n + k })); res.json({ ok: true, itens: novos.length }); }));
+  r.post('/compras/itens/:id/marcar', wrap((req, res) => { save('itens_compra', { id: req.params.id, comprado: req.body.comprado ? 1 : 0 }); res.json({ ok: true }); }));
+  r.delete('/compras/itens/:id', wrap((req, res) => { softDelete('itens_compra', req.params.id); res.json({ ok: true }); }));
+  r.delete('/compras/:id', wrap((req, res) => { softDelete('listas_compra', req.params.id); res.json({ ok: true }); }));
+  r.post('/reembolsos/:id/status', wrap(async (req, res) => {
+    const rb = compras.statusReembolso(req.params.id, req.body.status, req.body.obs, req.user);
+    if (rb.whatsapp && ['pago', 'recusado', 'aprovado'].includes(rb.status)) {
+      const msg = { pago: `✅ Seu reembolso de R$ ${rb.valor.toFixed(2).replace('.', ',')} foi pago via Pix. Obrigado!`, aprovado: `👍 Seu reembolso de R$ ${rb.valor.toFixed(2).replace('.', ',')} foi aprovado e será pago em breve.`, recusado: `⚠️ Não foi possível aprovar seu reembolso${rb.obs ? ': ' + rb.obs : ''}. Fale com a organização.` }[rb.status];
+      send(rb.whatsapp, msg).catch(() => {});
+    }
+    res.json(rb);
+  }));
+
+  // ---------- cardápio ----------
+  r.get('/cardapio', (req, res) => {
+    const dias = cardapioMod.diasDoEvento(); const itens = cardapioMod.todos(); const g = resumoGeral();
+    res.json({ publicado: cardapioMod.publicado(), refeicoes: cardapioMod.REFEICOES, dias: dias.map((d) => ({ dia: d, titulo: cardapioMod.nomeDia(d), presentes: g.presentes_por_dia[cardapioMod.nomeDia(d).split(' ')[0]] || 0 })), itens });
+  });
+  r.put('/cardapio', wrap((req, res) => res.json(cardapioMod.salvarRefeicao(req.body) || { ok: true })));
+  r.post('/cardapio/publicar', wrap((req, res) => { setSetting('cardapio_publicado', req.body.publicado ? 1 : 0); res.json({ publicado: !!req.body.publicado }); }));
+
+
+  // ---------- equipe de editores (somente administrador: o editor é barrado pelo filtro acima) ----------
+  const linkConvite = (t) => `${(process.env.PUBLIC_URL || '').replace(/\/$/, '')}/convite/${t}`;
+  r.get('/usuarios', (req, res) => res.json(usuariosMod.listar()));
+  r.post('/usuarios', wrap((req, res) => {
+    const c = usuariosMod.convidar({ email: req.body.email, nome: req.body.nome, whatsapp: req.body.whatsapp, por: req.user });
+    const link = linkConvite(c.token);
+    if (req.body.whatsapp && req.body.enviar_whatsapp) send(req.body.whatsapp, `Olá! Você foi convidado(a) para ser editor(a) do site do ${setting('evento_nome')}. Abra o link (vale 7 dias, uso único) e crie sua senha usando o e-mail ${c.email}:\n${link}`).catch(() => {});
+    res.json({ id: c.id, email: c.email, link });
+  }));
+  r.post('/usuarios/:id/novo-link', wrap((req, res) => { const c = usuariosMod.novoLink(req.params.id, req.user); res.json({ id: c.id, email: c.email, link: linkConvite(c.token) }); }));
+  r.post('/usuarios/:id/revogar', wrap((req, res) => { usuariosMod.revogar(req.params.id, req.user); res.json({ ok: true }); }));
+
+  // ---------- site público (administrador e editores) ----------
+  r.get('/site', (req, res) => res.json({ config: siteMod.config(), secoes: siteMod.secoes(false), fotos: siteMod.fotos() }));
+  r.put('/site/config', wrap((req, res) => res.json(siteMod.salvarConfig(req.body))));
+  r.post('/site/hero', upload.single('imagem'), wrap((req, res) => { if (!req.file) throw new Error('Envie a imagem'); setSetting('site_hero_imagem', req.file.filename); res.json(siteMod.config()); }));
+  r.delete('/site/hero', wrap((req, res) => { setSetting('site_hero_imagem', ''); res.json(siteMod.config()); }));
+  r.post('/site/modelos', wrap((req, res) => res.json({ criados: siteMod.semear() })));
+  r.post('/site/secoes', upload.single('imagem'), wrap((req, res) => { const b = req.body; res.json(siteMod.salvarSecao({ ...b, id: undefined, visivel: b.visivel === '1', imagem: req.file?.filename })); }));
+  r.put('/site/secoes/:id', upload.single('imagem'), wrap((req, res) => { const b = req.body; const d = { ...b, id: req.params.id, visivel: b.visivel === '1' }; if (req.file) d.imagem = req.file.filename; else if (b.remover_imagem === '1') d.imagem = null; res.json(siteMod.salvarSecao(d)); }));
+  r.post('/site/secoes/:id/mover', wrap((req, res) => { siteMod.mover(req.params.id, Number(req.body.dir) < 0 ? -1 : 1); res.json({ ok: true }); }));
+  r.delete('/site/secoes/:id', wrap((req, res) => { softDelete('site_secoes', req.params.id); res.json({ ok: true }); }));
+  r.post('/site/fotos', upload.array('fotos', 12), wrap((req, res) => {
+    if (!req.files?.length) throw new Error('Escolha ao menos uma foto');
+    const base = one('SELECT COALESCE(MAX(ordem),0) n FROM site_fotos WHERE deleted=0').n;
+    req.files.forEach((f, i) => { if (!f.mimetype.startsWith('image/')) return fs.rmSync(f.path, { force: true }); save('site_fotos', { arquivo: f.filename, legenda: req.body.legenda || null, ordem: base + i + 1 }); });
+    res.json({ ok: true });
+  }));
+  r.put('/site/fotos/:id', wrap((req, res) => { save('site_fotos', { id: req.params.id, legenda: String(req.body.legenda || '').slice(0, 200) }); res.json({ ok: true }); }));
+  r.delete('/site/fotos/:id', wrap((req, res) => { softDelete('site_fotos', req.params.id); res.json({ ok: true }); }));
 
   // ---------- relatórios / IA / config ----------
   r.get('/relatorios', (req, res) => res.json(Object.entries(RELATORIOS).map(([k, v]) => ({ chave: k, titulo: v.titulo }))));

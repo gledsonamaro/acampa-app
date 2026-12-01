@@ -6,7 +6,9 @@ import { processarComprovante } from './receipts.js';
 import { salvarPessoa, dependentes, familia, pendencias, precisaAutorizacao, autorizacaoDe, reavaliarStatus, idadeDe } from './people.js';
 import { similaridade } from './receipts.js';
 import { cpfValido } from './publico.js';
-import { tarefasPendentesDoTel, atualizarTarefa } from './setores.js';
+import { tarefasPendentesDoTel, atualizarTarefa, marcarSubtarefa, responsavelPorTel } from './setores.js';
+import { criarLista, parseItens } from './compras.js';
+import { textoCardapio, publicado as cardapioPublicado } from './cardapio.js';
 import { publicadas as infosPublicadas } from './infos.js';
 import crypto from 'node:crypto';
 import { telKey, soDigitos } from './db.js';
@@ -34,6 +36,7 @@ Responda com o número:
 5️⃣ Autorização de menor
 6️⃣ Falar com a organização
 7️⃣ Informações do evento (chegada, o que levar, regras…)
+8️⃣ Cardápio
 
 Também pode mandar direto a *foto do comprovante* ou do *RG* que eu leio e confiro. 📸`;
 
@@ -129,14 +132,39 @@ async function decidir(tel, m, arquivo) {
 
   if (m.buf) return tratarMidia(tel, m, arquivo, p, st);
 
+  // Responsável de setor manda "Lista de compras: ..." → vira lista na aba Compras, com link de reembolso
+  const lc = String(m.texto || '').match(/^\s*(lista\s+de\s+compras?|compras?)\s*[:\-–]?\s*([\s\S]*)$/i);
+  if (lc) {
+    const setor = responsavelPorTel(tel);
+    if (setor) {
+      const itens = parseItens(lc[2]);
+      if (!itens.length) return send(tel, 'Para enviar a lista de compras, escreva assim:\n*Lista de compras*\n2 kg arroz\n3 óleo\nsal\n(um item por linha)');
+      const l = criarLista({ setor_id: setor.id, titulo: `Compras — ${setor.nome}`, itens, origem: 'whatsapp', autor: setor.responsavel_nome || tel });
+      await alertarAdmins(`🛒 ${setor.responsavel_nome || tel} (${setor.nome}) enviou uma lista de compras com ${itens.length} itens. Veja na aba Compras.`);
+      return send(tel, `🛒 Lista de compras do setor *${setor.nome}* recebida (${itens.length} itens). A organização vai analisar.\n\nQuem comprar do próprio bolso envia a nota para reembolso neste link:\n${URL_BASE()}/reembolso/${l.token}`);
+    }
+  }
+  if (texto === '8' || /^(cardapio|menu do evento|comida)$/.test(texto)) {
+    const t = cardapioPublicado() ? textoCardapio() : null;
+    return send(tel, t || 'O cardápio ainda não foi divulgado. Em breve a organização publica por aqui! 🍽️', { person_id: p?.id });
+  }
+
   // Responsáveis de setor: FEITO 12 / ANDAMENTO 12 / TAREFAS
-  const cmd = texto.match(/^(feito|feita|conclu[ií]d[oa]|pronto|andamento|iniciei|tarefas?|pendencias|pendências)\s*#?(\d+)?\s*$/);
+  const cmd = texto.match(/^(feito|feita|conclu[ií]d[oa]|pronto|andamento|iniciei|tarefas?|pendencias|pendências)\s*#?(\d+)?(?:\.(\d+))?\s*$/);
   if (cmd) {
     const resp = tarefasPendentesDoTel(tel);
     if (resp) {
       const verbo = /^(andamento|iniciei)/.test(cmd[1]) ? 'em_andamento' : /^(tarefa|pend)/.test(cmd[1]) ? 'lista' : 'feita';
-      if (verbo === 'lista') return send(tel, resp.tarefas.length ? `📋 Suas tarefas pendentes:\n${resp.tarefas.map((t) => `• #${t.numero} ${t.titulo} (${t.setor})${t.status === 'em_andamento' ? ' 🔧' : ''}${t.prazo ? ' ⏰ ' + t.prazo : ''}`).join('\n')}\n\nResponda FEITO <número> ao concluir.` : 'Você não tem tarefas pendentes 🎉');
+      if (verbo === 'lista') return send(tel, resp.tarefas.length ? `📋 Suas tarefas pendentes:\n${resp.tarefas.map((t) => `• #${t.numero} ${t.titulo} (${t.setor})${t.status === 'em_andamento' ? ' 🔧' : ''}${t.subtarefas.length ? ` [${t.subtarefas.filter((x) => x.feita).length}/${t.subtarefas.length}]` : ''}${t.prazo ? ' ⏰ ' + t.prazo : ''}`).join('\n')}\n\nResponda FEITO <número> ao concluir.` : 'Você não tem tarefas pendentes 🎉');
       let alvo = cmd[2] ? resp.tarefas.find((t) => t.numero === Number(cmd[2])) : (resp.tarefas.length === 1 ? resp.tarefas[0] : null);
+      if (alvo && cmd[3] && verbo === 'feita') { // FEITO 12.2 → só a subtarefa
+        const sb = alvo.subtarefas.find((x) => x.numero === Number(cmd[3]));
+        if (!sb) return send(tel, `Não encontrei a subtarefa ${alvo.numero}.${cmd[3]}.`);
+        const r2 = marcarSubtarefa(sb.id, true, resp.setores[0].responsavel_nome || tel);
+        if (r2.tarefa.status === 'feita') await alertarAdmins(`✅ Tarefa #${alvo.numero} "${alvo.titulo}" (${alvo.setor}) concluída (todas as subtarefas).`);
+        const falta = r2.subtarefas.filter((x) => !x.feita).length;
+        return send(tel, `✅ ${alvo.numero}.${sb.numero} concluída: ${sb.titulo}\n${falta ? `Faltam ${falta} subtarefa(s).` : `Todas concluídas — tarefa #${alvo.numero} finalizada! 🎉`}`);
+      }
       if (!alvo) return send(tel, resp.tarefas.length ? `Qual tarefa? Responda assim: *${verbo === 'feita' ? 'FEITO' : 'ANDAMENTO'} ${resp.tarefas[0].numero}*\n${resp.tarefas.map((t) => `• #${t.numero} ${t.titulo}`).join('\n')}` : 'Você não tem tarefas pendentes 🎉');
       atualizarTarefa(alvo.id, verbo, resp.setores[0].responsavel_nome || tel);
       if (verbo === 'feita') await alertarAdmins(`✅ Tarefa #${alvo.numero} "${alvo.titulo}" (${alvo.setor}) concluída por ${resp.setores[0].responsavel_nome || tel}.`);

@@ -6,7 +6,7 @@ import { db, all, get, one, run, SYNC_TABLES, columns, FILES_DIR, now } from './
 
 const FILE_COLS = {
   people: ['foto_rg', 'foto_rg_verso', 'foto_rosto'], payments: ['comprovante'],
-  authorizations: ['responsavel_doc', 'assinatura', 'documento'], notices: ['imagem'], tarefas: ['imagem'], infos: ['imagem'], notice_deliveries: ['imagem'], messages: ['midia'],
+  authorizations: ['responsavel_doc', 'assinatura', 'documento'], notices: ['imagem'], tarefas: ['imagem'], infos: ['imagem'], reembolsos: ['comprovante'], site_secoes: ['imagem'], site_fotos: ['arquivo'], notice_deliveries: ['imagem'], messages: ['midia'],
 };
 const meta = (k, d = null) => one('SELECT v FROM sync_meta WHERE k=?', k)?.v ?? d;
 const setMeta = (k, v) => run('INSERT INTO sync_meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, String(v));

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convite de editor</title><link rel="icon" href="/icon.svg"><meta name="theme-color" content="#2f7d4f"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css"></head>
+<body><header class="top"><b>🏕️ Convite para editar o site</b></header><main style="max-width:440px"><div id="app"><p class="mut">Verificando convite…</p></div></main>
+<script>
+const $=s=>document.querySelector(s),h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tok=location.pathname.split('/')[2];
+(async()=>{
+  const r=await fetch('/api/convite/'+tok);const d=await r.json();
+  if(!r.ok){$('#app').innerHTML=`<div class="card"><h2>Convite indisponível</h2><p>${h(d.erro)}</p></div>`;return}
+  $('#app').innerHTML=`<form id="f" class="card"><h2>Bem-vindo(a)!</h2><p class="small mut">Você foi convidado(a) para editar o site e as informações do <b>${h(d.evento)}</b>. Este link só funciona uma vez.</p>
+  <label>E-mail liberado pelo administrador</label><input name="email" type="email" autocomplete="email" required><label>Seu nome</label><input name="nome" value="${h(d.nome)}" autocomplete="name" required>
+  <label>Crie uma senha (mínimo 10 caracteres)</label><input name="senha" type="password" minlength="10" autocomplete="new-password" required><label>Repita a senha</label><input name="senha2" type="password" minlength="10" autocomplete="new-password" required>
+  <p><button style="width:100%" id="b">Criar meu acesso</button></p><p id="e" class="bad-t small"></p></form>`;
+  $('#f').onsubmit=async ev=>{ev.preventDefault();$('#e').textContent='';const f=Object.fromEntries(new FormData(ev.target));
+    if(f.senha!==f.senha2){$('#e').textContent='As senhas não conferem.';return}
+    $('#b').disabled=true;const rs=await fetch('/api/convite/'+tok,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(f)});const j=await rs.json();
+    if(!rs.ok){$('#e').textContent=j.erro;$('#b').disabled=false;return}location.href='/editor'};
+})();
+</script></body></html>

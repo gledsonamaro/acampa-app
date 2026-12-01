@@ -1,1 +1,1 @@
-{"name":"Acampa","short_name":"Acampa","start_url":"/","display":"standalone","background_color":"#2f7d4f","theme_color":"#2f7d4f","lang":"pt-BR","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{"name":"Acampa","short_name":"Acampa","start_url":"/painel","display":"standalone","background_color":"#2f7d4f","theme_color":"#2f7d4f","lang":"pt-BR","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

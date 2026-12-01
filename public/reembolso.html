@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reembolso de compras</title><link rel="icon" href="/icon.svg"><meta name="theme-color" content="#2f7d4f"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css"></head>
+<body><header class="top"><b>🧾 Reembolso de compras</b></header><main style="max-width:520px"><div id="app"><p class="mut">Carregando…</p></div></main>
+<script>
+const $=s=>document.querySelector(s),h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tok=location.pathname.split('/')[2];
+async function reduzir(f){if(!f.type.startsWith('image/')||f.type==='image/heic')return f;try{const b=await createImageBitmap(f),s=Math.min(1,1800/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*s;c.height=b.height*s;c.getContext('2d').drawImage(b,0,0,c.width,c.height);const bl=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));return new File([bl],'nota.jpg',{type:'image/jpeg'})}catch{return f}}
+(async()=>{
+  const r=await fetch('/api/reembolso/'+tok);const d=await r.json();
+  if(!r.ok){$('#app').innerHTML=`<div class="card"><h2>Link inválido</h2><p>${h(d.erro)}</p></div>`;return}
+  $('#app').innerHTML=`<div class="card"><h2>${h(d.titulo)}</h2><p class="small mut">${h(d.evento)}${d.setor?' · '+h(d.setor):''}</p>
+  ${d.itens.length?`<details><summary class="small">Ver itens da lista (${d.itens.length})</summary><ul class="small">${d.itens.map(i=>`<li>${i.quantidade?'<b>'+h(i.quantidade)+'</b> ':''}${h(i.item)}${i.comprado?' ✅':''}</li>`).join('')}</ul></details>`:''}</div>
+  ${d.fechada?'<div class="card alert">Esta lista foi encerrada. Fale com a organização.</div>':`<form id="f" class="card"><p class="small">Comprou algo para o evento com seu dinheiro? Envie a nota e a chave Pix para receber de volta.</p>
+  <label>Seu nome*</label><input name="nome" autocomplete="name"><label>Seu WhatsApp*</label><input name="whatsapp" inputmode="tel" placeholder="(11) 99999-9999"><label>Chave Pix para receber*</label><input name="pix" placeholder="CPF, e-mail, telefone ou chave aleatória">
+  <label>Foto ou PDF da nota fiscal / comprovante*</label><input type="file" name="arquivo" accept="image/*,application/pdf"><label>Valor total (R$) — se deixar em branco, leio da nota</label><input name="valor" inputmode="decimal" placeholder="49,90">
+  <label>O que foi comprado?</label><input name="descricao" placeholder="Arroz, feijão e óleo"><p><button style="width:100%" id="b">Enviar para reembolso</button></p><p id="e" class="bad-t small"></p></form>`}`;
+  $('#f')?.addEventListener('submit',async ev=>{ev.preventDefault();$('#e').textContent='';$('#b').disabled=true;
+    try{const fd=new FormData(ev.target);const f=fd.get('arquivo');if(f&&f.size)fd.set('arquivo',await reduzir(f));
+      const rs=await fetch('/api/reembolso/'+tok,{method:'POST',body:fd});const j=await rs.json();if(!rs.ok)throw new Error(j.erro);
+      $('#f').innerHTML=`<h2>✅ Recebido!</h2><p>Reembolso de <b>R$ ${j.valor.toFixed(2).replace('.',',')}</b> enviado para a organização. Você será avisado pelo WhatsApp quando for aprovado e pago.</p>${j.aviso?`<div class="alert">${h(j.aviso)}</div>`:''}`}
+    catch(e){$('#e').textContent=e.message;$('#b').disabled=false}});
+})();
+</script></body></html>

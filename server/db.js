@@ -16,7 +16,8 @@ db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
 
 // Tabelas sincronizáveis: todas têm id (uuid), updated_at (ms) e deleted.
 export const SYNC_TABLES = ['people', 'payments', 'authorizations', 'notices', 'notice_deliveries',
-  'messages', 'cantina', 'settings', 'setores', 'tarefas', 'infos'];
+  'messages', 'cantina', 'settings', 'setores', 'tarefas', 'infos',
+  'setor_membros', 'subtarefas', 'listas_compra', 'itens_compra', 'reembolsos', 'cardapio', 'site_secoes', 'site_fotos'];
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS people (
@@ -105,6 +106,47 @@ CREATE TABLE IF NOT EXISTS infos (
   fixado INTEGER DEFAULT 0, publicado INTEGER DEFAULT 0, ordem INTEGER DEFAULT 0,
   created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS setor_membros (
+  id TEXT PRIMARY KEY, setor_id TEXT NOT NULL, person_id TEXT, nome TEXT NOT NULL, whatsapp TEXT,
+  created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS subtarefas (
+  id TEXT PRIMARY KEY, tarefa_id TEXT NOT NULL, titulo TEXT NOT NULL, numero INTEGER, feita INTEGER DEFAULT 0, feita_em INTEGER, feita_por TEXT,
+  created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS listas_compra (
+  id TEXT PRIMARY KEY, setor_id TEXT, titulo TEXT, token TEXT UNIQUE,
+  status TEXT DEFAULT 'pendente',   -- pendente (aguarda aprovação) | aprovada | comprada | fechada
+  obs TEXT, origem TEXT, autor TEXT, created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS itens_compra (
+  id TEXT PRIMARY KEY, lista_id TEXT NOT NULL, item TEXT NOT NULL, quantidade TEXT, comprado INTEGER DEFAULT 0, ordem INTEGER DEFAULT 0,
+  created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS reembolsos (
+  id TEXT PRIMARY KEY, lista_id TEXT, nome TEXT NOT NULL, whatsapp TEXT, pix TEXT, valor REAL, descricao TEXT,
+  comprovante TEXT, comprovante_hash TEXT, estabelecimento TEXT, data TEXT, extraido TEXT,
+  status TEXT DEFAULT 'pendente',   -- pendente | aprovado | pago | recusado
+  obs TEXT, created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS cardapio (
+  id TEXT PRIMARY KEY, dia TEXT NOT NULL, refeicao TEXT NOT NULL, descricao TEXT, observacao TEXT,
+  created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_secoes (
+  id TEXT PRIMARY KEY, titulo TEXT NOT NULL, corpo TEXT, imagem TEXT, ordem INTEGER DEFAULT 0, visivel INTEGER DEFAULT 0,
+  created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_fotos (
+  id TEXT PRIMARY KEY, arquivo TEXT NOT NULL, legenda TEXT, ordem INTEGER DEFAULT 0,
+  created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS usuarios (   -- editores convidados pelo administrador (nunca sincronizada: contém hashes)
+  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, nome TEXT, whatsapp TEXT, papel TEXT DEFAULT 'editor',
+  status TEXT DEFAULT 'convidado',  -- convidado | ativo | revogado
+  convite_hash TEXT, convite_expira INTEGER, senha_hash TEXT, senha_salt TEXT, convidado_por TEXT,
+  ultimo_login INTEGER, created_at INTEGER, updated_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS settings (
   id TEXT PRIMARY KEY, valor TEXT, created_at INTEGER, updated_at INTEGER, deleted INTEGER DEFAULT 0
 );
@@ -181,6 +223,8 @@ export const DEFAULT_SETTINGS = {
   wa_template_aviso: '',        // nome do template aprovado p/ avisos fora da janela de 24h
   faq: 'Horário de chegada: a partir das 14h de sexta.\nLevar: colchão, roupa de cama, toalha, itens de higiene, lanterna.',
   termo_versao: 'v1',
+  site_publicado: 0, site_titulo: '', site_subtitulo: '', site_whatsapp: '', site_hero_imagem: '', site_rodape: '',
+  cardapio_publicado: 0,   // 1 = cardápio visível no portal e no WhatsApp
   wa_limite_diario: 150,   // Evolution (não oficial): máx. de avisos/tarefas enviados por dia, para reduzir risco de bloqueio
 };
 export function setting(key) {
