@@ -19,7 +19,7 @@ export function salvarPessoa(dados) {
   p.tipo = tipoPorIdade(age);
   if (Array.isArray(p.dias)) p.dias = JSON.stringify(p.dias);
   if (dados.valor_inscricao === undefined && (!atual || atual.nascimento !== p.nascimento)) p.valor_inscricao = precoPorTipo(p.tipo);
-  p.status ||= 'Em análise';
+  p.status ||= ['whatsapp', 'portal'].includes(p.origem) ? 'Pré-cadastro' : 'Em análise';
   const id = save('people', p);
   return get('people', id);
 }
@@ -34,6 +34,13 @@ export const precisaAutorizacao = (p) => {
   return a >= Number(setting('autorizacao_idade_minima'));
 };
 
+/** Regra de status: "Em análise" = a pessoa confirmou ou enviou algo (dados, documento, comprovante) e a organização precisa aprovar.
+ *  Quem só mandou mensagem, ou só deu o nome, continua em "Pré-cadastro". O titular e seus dependentes andam juntos. */
+export function marcarIniciou(personId) {
+  const p = get('people', personId); if (!p) return;
+  const raiz = p.responsavel_id ? get('people', p.responsavel_id) || p : p;
+  for (const x of [raiz, ...dependentes(raiz.id)]) if (x.status === 'Pré-cadastro') save('people', { id: x.id, status: 'Em análise' });
+}
 export const dependentes = (id) => all('SELECT * FROM people WHERE responsavel_id=? AND deleted=0 ORDER BY nascimento', id);
 export const familia = (p) => {
   const raiz = p.responsavel_id ? get('people', p.responsavel_id) || p : p;

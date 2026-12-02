@@ -3,7 +3,7 @@ import { all, one, get, save, run, now, setting, finance, normTel, audit, db } f
 import { send, registrarEntrada, pessoaPorTelefone, pessoasPorTelefone, salvarArquivo } from './whatsapp.js';
 import { claude, textOf, extractFromFile, claudeEnabled } from './claude.js';
 import { processarComprovante } from './receipts.js';
-import { salvarPessoa, dependentes, familia, pendencias, precisaAutorizacao, autorizacaoDe, reavaliarStatus, idadeDe } from './people.js';
+import { marcarIniciou, salvarPessoa, dependentes, familia, pendencias, precisaAutorizacao, autorizacaoDe, reavaliarStatus, idadeDe } from './people.js';
 import { similaridade } from './receipts.js';
 import { cpfValido } from './publico.js';
 import { tarefasPendentesDoTel, atualizarTarefa, marcarSubtarefa, responsavelPorTel } from './setores.js';
@@ -98,9 +98,8 @@ async function fluxoInscricao(tel, m, st, p) {
     const alvo = get('people', st.dados.id);
     if (/^(1|sim|s|correto|confirmo|ok)$/.test(sn)) {
       const upd = { id: alvo.id, confirmado_em: new Date().toISOString() };
-      if (alvo.status === 'Pré-cadastro') upd.status = 'Em análise';
       if (st.dados.vincular) upd.whatsapp = tel;
-      save('people', upd); setEstado(tel, null);
+      save('people', upd); marcarIniciou(alvo.id); setEstado(tel, null);
       const pend = pendencias(get('people', alvo.id));
       return send(tel, `Confirmado, ${alvo.nome.split(' ')[0]}! ✅${st.dados.vincular ? ' Seu número foi vinculado.' : ''}${pend.length ? `\n\nAinda falta:\n${pend.map((x) => '• ' + x.texto).join('\n')}\n\nEnvie aqui a foto do comprovante/documento ou use:\n${linkPortal(alvo)}` : '\n\nTudo certo com a sua inscrição! 🎉'}`, { person_id: alvo.id });
     }
@@ -183,7 +182,7 @@ async function decidir(tel, m, arquivo) {
   if (st.estado === 'aguardando_nome') {
     const nome = String(m.texto || '').trim();
     if (nome.split(/\s+/).length < 2) return send(tel, 'Por favor, envie seu *nome completo* (nome e sobrenome).');
-    const novo = salvarPessoa({ nome, whatsapp: tel, cpf: st.dados?.cpf, origem: 'whatsapp', confirmado_em: new Date().toISOString() });
+    const novo = salvarPessoa({ nome, whatsapp: tel, cpf: st.dados?.cpf, origem: 'whatsapp' }); // só deu o nome: continua em Pré-cadastro até confirmar/enviar dados
     setEstado(tel, null);
     return send(tel, `Prazer, ${nome.split(' ')[0]}! 🙌 Complete sua inscrição neste link (dados, RG e dependentes):\n${linkPortal(novo)}\n\nDepois é só mandar aqui a foto do comprovante do Pix que eu confiro. 😉`, { person_id: novo.id });
   }
@@ -263,6 +262,7 @@ async function tratarMidia(tel, m, arquivo, p, st) {
   if (tipo === 'comprovante_pagamento') {
     if (!p) { setEstado(tel, 'aguardando_nome'); return send(tel, 'Recebi o comprovante 📎, mas não achei cadastro neste número. Qual é o seu *nome completo*? (depois reenvie o comprovante)'); }
     const motivo = st.dados?.motivo || 'Inscrição';
+    marcarIniciou(p.id);
     const r = await processarComprovante({ buf: m.buf, mime, pagador: p, canal: 'whatsapp-ia', motivo });
     if (st.estado === 'aguardando_comprovante') setEstado(tel, null);
     if (r.resultado === 'duplicado') return send(tel, 'Esse comprovante já foi recebido antes ✅. Se achar que há erro, digite 6 para falar com a organização.');

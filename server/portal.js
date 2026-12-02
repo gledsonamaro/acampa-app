@@ -2,7 +2,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import { all, one, get, save, setting, finance, audit, FILES_DIR, normTel, soDigitos } from './db.js';
-import { salvarPessoa, familia, dependentes, pendencias, autorizacaoDe, precisaAutorizacao, idadeDe, reavaliarStatus, termoAutorizacao } from './people.js';
+import { marcarIniciou, salvarPessoa, familia, dependentes, pendencias, autorizacaoDe, precisaAutorizacao, idadeDe, reavaliarStatus, termoAutorizacao } from './people.js';
 import { processarComprovante } from './receipts.js';
 import { upload, lerArquivo } from './api.js';
 import { alertarAdmins } from './bot.js';
@@ -50,7 +50,7 @@ export function portalRouter() {
     delete dados.valor_inscricao; // preço nunca vem do cliente
     if (alvo.id === req.p.id && req.body.whatsapp) dados.whatsapp = req.body.whatsapp;
     if (req.body.consentimento) dados.consentimento_lgpd = new Date().toISOString();
-    salvarPessoa({ ...dados, id: alvo.id });
+    salvarPessoa({ ...dados, id: alvo.id }); marcarIniciou(alvo.id);
     reavaliarStatus(alvo.id);
     res.json(visao(get('people', req.p.id)));
   }));
@@ -60,7 +60,7 @@ export function portalRouter() {
     if (!d.nascimento) throw new Error('Informe a data de nascimento');
     const idade = idadeDe({ nascimento: d.nascimento });
     if (idade == null || idade >= 18) throw new Error('Dependentes são menores de 18 anos. Adultos devem se inscrever com o próprio WhatsApp.');
-    const novo = salvarPessoa({ ...d, responsavel_id: req.p.id, responsavel_nome: req.p.nome, acomodacao: d.acomodacao || req.p.acomodacao, transporte: d.transporte || req.p.transporte, dias: d.dias || req.p.dias, origem: 'portal', consentimento_lgpd: new Date().toISOString() });
+    const novo = salvarPessoa({ ...d, status: req.p.status, responsavel_id: req.p.id, responsavel_nome: req.p.nome, acomodacao: d.acomodacao || req.p.acomodacao, transporte: d.transporte || req.p.transporte, dias: d.dias || req.p.dias, origem: 'portal', consentimento_lgpd: new Date().toISOString() });
     audit('portal', 'dependente', { titular: req.p.id, id: novo.id });
     alertarAdmins(`${req.p.nome} cadastrou ${novo.nome} (${novo.tipo}).`).catch(() => {});
     res.json(visao(get('people', req.p.id)));
@@ -81,6 +81,7 @@ export function portalRouter() {
 
   r.post('/:token/comprovante', titular, upload.single('arquivo'), wrap(async (req, res) => {
     if (!req.file) throw new Error('Envie o comprovante');
+    marcarIniciou(req.p.id);
     const out = await processarComprovante({ buf: lerArquivo(req.file), mime: req.file.mimetype, pagador: req.p, canal: 'portal-ia', motivo: req.body.motivo === 'Cantina' ? 'Cantina' : 'Inscrição' });
     fs.rmSync(req.file.path, { force: true });
     if (out.resultado === 'revisao') alertarAdmins(`Comprovante de ${req.p.nome} no portal precisa de conferência.`).catch(() => {});
