@@ -1,28 +1,92 @@
-const $ = (s) => document.querySelector(s);
+const $ = (s, el = document) => el.querySelector(s);
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dmy = (d) => (d ? d.split('-').reverse().join('/') : '');
 const img = (f) => '/site-img/' + encodeURIComponent(f);
-/** Texto simples → parágrafos e listas (linhas iniciadas por "- "). Tudo escapado. */
+const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const dateOf = (iso) => new Date(iso + 'T00:00:00');
+
+/** Texto simples → parágrafos e lista (linhas iniciadas por "- "). Tudo escapado. */
 function corpo(t) {
   const out = []; let lista = [];
   const fecha = () => { if (lista.length) { out.push(`<ul>${lista.map((x) => `<li>${h(x)}</li>`).join('')}</ul>`); lista = []; } };
   for (const l of String(t || '').split(/\r?\n/)) { if (/^\s*[-•*]\s+/.test(l)) lista.push(l.replace(/^\s*[-•*]\s+/, '')); else { fecha(); if (l.trim()) out.push(`<p>${h(l)}</p>`); } }
   fecha(); return out.join('');
 }
+/** "Sexta: chegada" → cartões de dia. Só vira linha do tempo se a maioria das linhas tiver esse formato. */
+function timeline(t) {
+  const ls = String(t || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const itens = ls.map((l) => l.match(/^([^:]{2,28}):\s*(.+)$/)).filter(Boolean);
+  if (ls.length < 2 || itens.length < ls.length * 0.6) return null;
+  return `<div class="tl">${itens.map((m) => `<div class="day rv"><span class="label" style="margin:0 0 4px;font-size:12px">${h(m[1])}</span><h3>${h(m[2].split(/[.;]/)[0].slice(0, 60))}</h3>${m[2].length > 60 || /[.;]/.test(m[2]) ? `<p>${h(m[2].slice(m[2].split(/[.;]/)[0].length).replace(/^[.;]\s*/, ''))}</p>` : ''}</div>`).join('')}</div>`;
+}
+/** "Pergunta? Resposta" (na mesma linha ou na seguinte) → sanfona. */
+function faq(t) {
+  const qs = [];
+  for (const l of String(t || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) {
+    const m = l.match(/^(.+?\?)\s*(.*)$/);
+    if (m) qs.push([m[1], m[2]]); else if (qs.length) qs.at(-1)[1] += (qs.at(-1)[1] ? ' ' : '') + l;
+  }
+  if (!qs.length) return null;
+  return `<div class="faq">${qs.map(([q, a]) => `<details class="rv"><summary>${h(q)}</summary><p>${h(a || 'Fale com a organização para mais detalhes.')}</p></details>`).join('')}</div>`;
+}
+const CENA = `<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs>
+ <linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f2a3d"/><stop offset=".45" stop-color="#5a4a7a"/><stop offset=".72" stop-color="#e08a52"/><stop offset="1" stop-color="#f7c873"/></linearGradient>
+ <radialGradient id="sol" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6c8"/><stop offset=".35" stop-color="#ffd37a" stop-opacity=".9"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient></defs>
+ <rect width="1600" height="900" fill="url(#ceu)"/><circle cx="1180" cy="560" r="230" fill="url(#sol)"/>
+ <g fill="#fff" opacity=".85">${Array.from({ length: 46 }, (_, i) => `<circle cx="${(i * 197) % 1600}" cy="${(i * 83) % 360}" r="${i % 5 ? 1.2 : 2}"/>`).join('')}</g>
+ <path d="M0 640 L180 470 L330 600 L520 400 L720 610 L900 480 L1100 640 L1300 450 L1600 640 V900 H0Z" fill="#3b3560" opacity=".75"/>
+ <path d="M0 720 L220 560 L400 690 L620 520 L860 700 L1080 560 L1330 720 L1600 600 V900 H0Z" fill="#244a43"/>
+ <g fill="#16352b">${[60, 150, 250, 1350, 1450, 1540].map((x, i) => `<path d="M${x} ${790 - (i % 3) * 14} l-34 90 h68z M${x} ${745 - (i % 3) * 14} l-28 70 h56z M${x} ${705 - (i % 3) * 14} l-22 56 h44z"/>`).join('')}</g>
+ <path d="M0 800 Q400 760 800 800 T1600 790 V900 H0Z" fill="#0f2a22"/>
+ <g><path d="M640 805 l100 -120 l100 120z" fill="#f4c542"/><path d="M740 685 l-26 120 h52z" fill="#b8721f"/><path d="M930 815 l80 -96 l80 96z" fill="#e8702a"/><path d="M1010 719 l-20 96 h40z" fill="#8f3f10"/>
+ <path d="M520 812 l60 -70 l60 70z" fill="#4f9a6c"/></g>
+ <g transform="translate(838 800)"><path d="M0 0 q-14 -28 0 -52 q8 22 22 20 q-6 18 -22 32z" fill="#ffb347"/><path d="M-4 0 q-8 -16 2 -30 q4 14 12 14 q-2 10 -14 16z" fill="#ff6a1a"/></g></svg>`;
+const WAVE = (cor) => `<div class="waves"><svg viewBox="0 0 1440 140" preserveAspectRatio="none" aria-hidden="true"><path fill="${cor}" d="M0 80 C 180 20 360 20 540 70 S 900 130 1080 80 S 1320 20 1440 60 V140 H0Z"/></svg></div>`;
+
 (async () => {
   const prev = new URLSearchParams(location.search).get('preview') === '1';
   const d = await (await fetch('/api/site-publico' + (prev ? '?preview=1' : ''))).json();
-  if (!d.publicado && !d.preview) { document.title = d.evento.nome; $('#app').innerHTML = `<div class="soon"><div><div style="font-size:64px">🏕️</div><h1>${h(d.evento.nome)}</h1><p class="mut">Em breve, todas as informações por aqui.</p></div></div>`; return; }
+  const app = $('#app');
+  if (!d.publicado && !d.preview) { document.title = d.evento.nome; app.innerHTML = `<div class="soon"><div><div style="font-size:72px">🏕️</div><h1>${h(d.evento.nome)}</h1><p>Em breve, todas as informações por aqui.</p></div></div>`; return; }
   document.title = d.titulo;
   const e = d.evento;
   const wa = d.whatsapp ? `https://wa.me/${d.whatsapp}?text=${encodeURIComponent('Olá! Quero me inscrever no ' + d.titulo)}` : null;
-  $('#app').innerHTML = `${d.preview ? '<div class="prev">👀 Pré-visualização — esta página ainda não está publicada</div>' : ''}
-  <header class="hero" ${d.hero ? `style="background-image:url('${img(d.hero)}')"` : ''}><div><h1>${h(d.titulo)}</h1>${d.subtitulo ? `<p class="sub">${h(d.subtitulo)}</p>` : ''}
-    <div class="chips">${e.inicio ? `<span>📅 ${dmy(e.inicio)} a ${dmy(e.fim)}</span>` : ''}${e.local ? `<span>📍 ${h(e.local)}</span>` : ''}</div>
-    <div class="cta">${wa ? `<a class="p" href="${wa}">💬 Quero me inscrever</a>` : ''}<a class="s" href="/consulta.html">🔎 Consultar minha inscrição</a></div></div></header><div class="flags"></div>
-  ${d.secoes.map((s, i) => `<section class="s" id="s${i}"><div class="row2 ${s.imagem ? 'img' : ''}"><div><h2>${h(s.titulo)}</h2><div class="t">${corpo(s.corpo)}</div></div>${s.imagem ? `<div class="im"><img loading="lazy" src="${img(s.imagem)}" alt="${h(s.titulo)}"></div>` : ''}</div></section>`).join('')}
-  ${d.fotos.length ? `<section class="s"><h2>📸 Fotos</h2><div class="gal">${d.fotos.map((f) => `<figure data-f="${h(f.arquivo)}" data-l="${h(f.legenda || '')}"><img loading="lazy" src="${img(f.arquivo)}" alt="${h(f.legenda || 'Foto do acampamento')}">${f.legenda ? `<figcaption>${h(f.legenda)}</figcaption>` : ''}</figure>`).join('')}</div></section>` : ''}
-  <div class="band"><h2 style="margin:0 0 10px;color:var(--pri)">Vem com a gente! 🏕️</h2><div class="cta">${wa ? `<a class="p" href="${wa}">💬 Inscrever pelo WhatsApp</a>` : ''}<a class="s" style="color:var(--pri);border-color:var(--pri)" href="/consulta.html">Consultar minha inscrição</a></div></div>
-  <footer>${h(d.rodape || d.titulo)}${e.mapa ? ` · <a href="${h(e.mapa)}" target="_blank" rel="noopener">Como chegar</a>` : ''}</footer>`;
-  document.querySelector('.gal')?.addEventListener('click', (ev) => { const f = ev.target.closest('figure'); if (!f) return; const lb = document.createElement('div'); lb.className = 'lb'; lb.innerHTML = `<img src="${img(f.dataset.f)}" alt="">${f.dataset.l ? `<p>${h(f.dataset.l)}</p>` : ''}`; lb.onclick = () => lb.remove(); document.body.append(lb); });
+  const ini = e.inicio ? dateOf(e.inicio) : null, fim = e.fim ? dateOf(e.fim) : null;
+  const ndias = ini && fim ? Math.round((fim - ini) / 864e5) + 1 : 0;
+  const titulo = h(d.titulo).replace(/(\b(?:20\d\d|carnaval|acampamento)\b)(?!.*\b(?:20\d\d|carnaval|acampamento)\b)/i, '<em>$1</em>');
+  const nav = d.secoes.slice(0, 4).map((s, i) => `<a class="l" href="#s${i}">${h(s.titulo.length > 22 ? s.titulo.slice(0, 20) + '…' : s.titulo)}</a>`).join('') + (d.fotos.length ? '<a class="l" href="#fotos">Fotos</a>' : '');
+  const stats = [ndias ? [ndias, 'dias de acampamento'] : null, ini && fim ? [`${DIAS[ini.getDay()].slice(0, 3)} a ${DIAS[fim.getDay()].slice(0, 3)}`, `${dmy(e.inicio).slice(0, 5)} a ${dmy(e.fim).slice(0, 5)}`] : null, e.local ? ['📍', e.local] : null, ['👨‍👩‍👧', 'todas as idades']].filter(Boolean);
+
+  app.innerHTML = `<nav class="top" id="nav"><a class="logo" href="#topo">🏕️ <span>${h(d.titulo)}</span></a>${nav}${wa ? `<a class="btn p sm" href="${wa}">Inscrever-se</a>` : '<a class="btn p sm" href="/consulta.html">Minha inscrição</a>'}</nav>
+  <header class="hero" id="topo">${d.hero ? `<div class="bg" style="background-image:url('${img(d.hero)}')"></div>` : CENA}
+   <div class="in"><span class="eyebrow">${ini ? `🗓️ ${dmy(e.inicio)} a ${dmy(e.fim)}` : '🏕️ Acampamento'}</span><h1>${titulo}</h1>${d.subtitulo ? `<p class="sub">${h(d.subtitulo)}</p>` : ''}
+    <div class="pills">${e.local ? `<span>📍 ${h(e.local)}</span>` : ''}${ndias ? `<span>⏳ ${ndias} dias</span>` : ''}<span>👨‍👩‍👧 Para toda a família</span></div>
+    <div class="cta">${wa ? `<a class="btn p" href="${wa}">💬 Quero me inscrever</a>` : ''}<a class="btn g" href="/consulta.html">🔎 Consultar minha inscrição</a></div><div id="count"></div></div>
+   <span class="scroll"></span>${WAVE('var(--sand)')}</header>
+  <div class="stats">${stats.map(([a, b]) => `<div class="stat rv"><b>${h(a)}</b><span>${h(b)}</span></div>`).join('')}</div>
+  ${d.secoes.map((s, i) => { const t = /programa/i.test(s.titulo) ? timeline(s.corpo) : /pergunta|d[úu]vida|faq/i.test(s.titulo) ? faq(s.corpo) : null; const rich = t || null;
+    return `<section class="s" id="s${i}"><div class="wrap">${rich ? `<div class="rv"><span class="label">${String(i + 1).padStart(2, '0')}</span><h2>${h(s.titulo)}</h2></div>${rich}` : `<div class="two ${s.imagem ? 'img' : ''} ${i % 2 ? 'rev' : ''}"><div class="txt rv"><span class="label">${String(i + 1).padStart(2, '0')}</span><h2>${h(s.titulo)}</h2>${corpo(s.corpo)}</div>${s.imagem ? `<div class="ph rv"><img loading="lazy" src="${img(s.imagem)}" alt="${h(s.titulo)}"></div>` : ''}</div>`}</div></section>`; }).join('')}
+  ${d.fotos.length ? `<section class="s" id="fotos"><div class="wrap"><div class="rv"><span class="label">Momentos</span><h2>Fotos que contam a história</h2></div><div class="gal">${d.fotos.map((f, i) => `<figure class="rv" data-i="${i}"><img loading="lazy" src="${img(f.arquivo)}" alt="${h(f.legenda || 'Foto do acampamento')}">${f.legenda ? `<figcaption>${h(f.legenda)}</figcaption>` : ''}</figure>`).join('')}</div></div></section>` : ''}
+  <div class="final"><h2 class="rv">Vem viver isso com a gente!</h2><p class="rv">Faça sua inscrição em poucos minutos, direto pelo WhatsApp. Já se inscreveu? Consulte a situação com seu CPF.</p><div class="cta rv">${wa ? `<a class="btn p" href="${wa}">💬 Inscrever pelo WhatsApp</a>` : ''}<a class="btn g" href="/consulta.html">🔎 Consultar minha inscrição</a></div></div>
+  <div class="bunting"></div><footer><b>${h(d.titulo)}</b>${ini ? ` · ${dmy(e.inicio)} a ${dmy(e.fim)}` : ''}${e.local ? ` · ${h(e.local)}` : ''}${e.mapa ? ` · <a href="${h(e.mapa)}" target="_blank" rel="noopener">Como chegar</a>` : ''}<br><small>${h(d.rodape || '')}</small></footer>
+  ${wa ? `<a class="wa" href="${wa}" aria-label="Falar no WhatsApp">💬 <span>Inscrição pelo WhatsApp</span></a>` : ''}${d.preview ? '<div class="prev">👀 Pré-visualização — esta página ainda não está publicada</div>' : ''}`;
+
+  // barra de navegação sólida ao rolar
+  const nv = $('#nav'); const onScroll = () => nv.classList.toggle('solid', scrollY > 40); onScroll(); addEventListener('scroll', onScroll, { passive: true });
+  // contagem regressiva
+  const ct = $('#count');
+  if (ini) { const tick = () => { const agora = new Date(); if (agora > new Date(fim.getTime() + 864e5)) { ct.innerHTML = '<div class="count msg">Até o próximo! 🙏</div>'; return; } if (agora >= ini) { ct.innerHTML = '<div class="count msg">🔥 Está acontecendo agora!</div>'; return; }
+      const ms = ini - agora, dd = Math.floor(ms / 864e5), hh = Math.floor(ms / 36e5) % 24, mm = Math.floor(ms / 6e4) % 60;
+      ct.innerHTML = `<div class="count"><div><b>${dd}</b><small>dias</small></div><div><b>${hh}</b><small>horas</small></div><div><b>${mm}</b><small>min</small></div></div>`; };
+    tick(); setInterval(tick, 30000); }
+  // animação ao rolar
+  const io = new IntersectionObserver((es) => es.forEach((x) => { if (x.isIntersecting) { x.target.classList.add('in'); io.unobserve(x.target); } }), { threshold: 0.12 });
+  document.querySelectorAll('.rv').forEach((el, i) => { el.style.transitionDelay = (i % 4) * 70 + 'ms'; io.observe(el); });
+  // galeria com navegação
+  let gi = 0; const fl = d.fotos;
+  const abre = (i) => { gi = (i + fl.length) % fl.length; let lb = $('.lb'); if (!lb) { lb = document.createElement('div'); lb.className = 'lb'; lb.innerHTML = '<button class="x" aria-label="Fechar">✕</button><button class="pv" aria-label="Anterior">‹</button><img alt=""><p></p><button class="nx" aria-label="Próxima">›</button>'; document.body.append(lb);
+      lb.onclick = (ev) => { if (ev.target.closest('.x') || ev.target === lb) lb.remove(); else if (ev.target.closest('.pv')) abre(gi - 1); else if (ev.target.closest('.nx')) abre(gi + 1); }; }
+    $('img', lb).src = img(fl[gi].arquivo); $('p', lb).textContent = fl[gi].legenda || ''; };
+  $('.gal')?.addEventListener('click', (ev) => { const f = ev.target.closest('figure'); if (f) abre(Number(f.dataset.i)); });
+  addEventListener('keydown', (ev) => { const lb = $('.lb'); if (!lb) return; if (ev.key === 'Escape') lb.remove(); if (ev.key === 'ArrowRight') abre(gi + 1); if (ev.key === 'ArrowLeft') abre(gi - 1); });
 })();

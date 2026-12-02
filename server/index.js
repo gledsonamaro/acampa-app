@@ -100,7 +100,15 @@ app.get('/site-img/:name', (req, res) => {
 
 app.get('/reembolso/:token', (req, res) => res.sendFile(path.join(__dir, '../public/reembolso.html')));
 app.get('/p/:token', (req, res) => res.sendFile(path.join(__dir, '../public/portal.html')));
-app.get('/', (req, res) => res.sendFile(path.join(__dir, '../public/landing.html')));
+const landingHtml = fs.readFileSync(path.join(__dir, '../public/landing.html'), 'utf8');
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+app.get('/', (req, res) => {
+  const d = siteMod.publico(false); const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const titulo = d.publicado ? d.titulo : d.evento.nome; const desc = d.publicado ? (d.subtitulo || `${titulo}: programação, fotos e inscrição.`) : 'Em breve, todas as informações por aqui.';
+  const imagem = d.publicado && d.hero ? `${base}/site-img/${encodeURIComponent(d.hero)}` : '';
+  const og = `<title>${esc(titulo)}</title><meta name="description" content="${esc(desc)}"><meta property="og:type" content="website"><meta property="og:title" content="${esc(titulo)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(base)}/">${imagem ? `<meta property="og:image" content="${esc(imagem)}"><meta name="twitter:card" content="summary_large_image">` : ''}`;
+  res.set('Cache-Control', 'no-cache').type('html').send(landingHtml.replace('<!--OG-->', og));
+});
 app.get(['/painel', '/editor'], (req, res) => res.sendFile(path.join(__dir, '../public/index.html')));
 app.get('/convite/:token', (req, res) => res.sendFile(path.join(__dir, '../public/convite.html')));
 app.use(express.static(path.join(__dir, '../public'), { extensions: ['html'], index: false }));
